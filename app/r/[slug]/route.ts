@@ -63,6 +63,8 @@ async function resolveLink(slug: string) {
   }
 
   if (link) {
+    // shortcut: an edited or deleted link keeps its old destination here until its
+    // next click, used only if the database is down. Clear it on edit if that matters.
     void getRedisConnection()
       .set(rememberedKey, link.destinationUrl, "EX", REMEMBER_DESTINATION_SECONDS)
       .catch(() => {});

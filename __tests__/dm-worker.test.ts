@@ -1981,6 +1981,17 @@ describe("DM Worker — the post behind each link", () => {
     }
   );
 
+  // Without the campaign id, Prisma would drop the filter and match any campaign.
+  it.each(["reveal", "followcheck", "reveal:", "revealed:auto_789", "other:auto_789"])(
+    "ignores a button without a campaign or that is not ours (%s)",
+    async (payload) => {
+      await tap(payload);
+
+      expect(mockPrisma.automation.findFirst).not.toHaveBeenCalled();
+      expect(mockSendDirectMessageWithLinkButton).not.toHaveBeenCalled();
+    }
+  );
+
   it("treats an opening tap with a post as an opening tap, and repeats the post in the prompt", async () => {
     mockGetUserFollowStatus.mockResolvedValue(false);
     await tap(`followcheck:auto_789:open:${POST}`, { requireFollow: true });
