@@ -117,6 +117,7 @@ describe("the post behind the click", () => {
     ],
     ["https://example.com/?a=x%20y&flag#planos", `https://example.com/?a=x%20y&flag&utm_content=ig-${POST}#planos`],
     ["https://example.com/?utm_content=18h#mcp", "https://example.com/?utm_content=18h#mcp"],
+    ["tel:+5511999999999", "tel:+5511999999999"],
   ])("sends %s to %s", async (destinationUrl, expected) => {
     mockPrisma.trackedLink.findUnique.mockResolvedValue({ ...link, destinationUrl });
 
@@ -181,8 +182,27 @@ describe("when the database fails", () => {
 
       mockRedis.get.mockReturnValue(never);
       const lost = expect(open()).rejects.toThrow();
-      await vi.advanceTimersByTimeAsync(4_000);
+      await vi.advanceTimersByTimeAsync(14_000);
       await lost;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits for a slow database when no destination is remembered", async () => {
+    vi.useFakeTimers();
+    try {
+      mockPrisma.trackedLink.findUnique.mockReturnValue(
+        new Promise((resolve) => setTimeout(() => resolve(link), 3_000))
+      );
+      const slow = open(`?p=${POST}`);
+      await vi.advanceTimersByTimeAsync(3_000);
+
+      expect(await locationOf(slow)).toBe(
+        `https://example.com/offer?utm_content=ig-${POST}`
+      );
+      expect(mockPrisma.trackedLink.findUnique).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.linkClick.create).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }

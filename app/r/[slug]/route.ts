@@ -13,24 +13,22 @@ type RedirectRouteProps = {
 };
 
 const TIMEOUT_MS = 2_000;
+const LAST_RESORT_TIMEOUT_MS = 10_000;
 const REMEMBER_DESTINATION_SECONDS = 90 * 24 * 60 * 60;
 // Link previews and crawlers. "Cubot" is a phone brand, not a robot.
 const ROBOT_USER_AGENT =
   /facebookexternalhit|meta-external|(?<!cu)bot|crawler|spider|preview|^whatsapp\//i;
 
 /** Gives up on a server that never answers, so the person is not left waiting. */
-function withinTimeout<T>(work: Promise<T>): Promise<T> {
+function withinTimeout<T>(work: Promise<T>, ms = TIMEOUT_MS): Promise<T> {
   let timer: NodeJS.Timeout;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error("Timed out")),
-      TIMEOUT_MS
-    );
+    timer = setTimeout(() => reject(new Error("Timed out")), ms);
   });
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 }
 
-function findLink(slug: string) {
+async function findLink(slug: string) {
   return prisma.trackedLink.findUnique({
     where: { slug },
     select: {
@@ -50,16 +48,18 @@ function findLink(slug: string) {
 /** The link, or only its last known destination when the database fails. */
 async function resolveLink(slug: string) {
   const rememberedKey = `link_destination:${slug}`;
-  let link: Awaited<ReturnType<typeof findLink>>;
+  const lookup = findLink(slug);
+  let link: Awaited<typeof lookup>;
   try {
-    link = await withinTimeout(findLink(slug));
+    link = await withinTimeout(lookup);
   } catch (error) {
     console.error("[Tracked link] Could not read the link:", error);
     const remembered = await withinTimeout(
       getRedisConnection().get(rememberedKey)
-    );
-    if (!remembered) throw error;
-    return { link: null, destinationUrl: remembered };
+    ).catch(() => null);
+    if (remembered) return { link: null, destinationUrl: remembered };
+    // Nothing remembered: a slow database can still answer, a failed one throws.
+    link = await withinTimeout(lookup, LAST_RESORT_TIMEOUT_MS);
   }
 
   if (link) {
@@ -76,7 +76,9 @@ async function resolveLink(slug: string) {
 function withPost(destinationUrl: string, mediaId: string | null) {
   if (!mediaId) return destinationUrl;
   const url = new URL(destinationUrl);
-  if (url.searchParams.has("utm_content")) return destinationUrl;
+  // "tel:" and "mailto:" are valid destinations too, and take no UTM.
+  if (!url.protocol.startsWith("http") || url.searchParams.has("utm_content"))
+    return destinationUrl;
   // Appended by hand: searchParams would rewrite the rest of the query.
   url.search += `${url.search ? "&" : "?"}utm_content=ig-${mediaId}`;
   return url.toString();
