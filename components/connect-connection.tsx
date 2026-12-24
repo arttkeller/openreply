@@ -13,9 +13,9 @@ type ConnectData = {
 type Failure = { error?: string; code?: string };
 type Result = Failure & { success: boolean; data?: ConnectData };
 
-const INPUT =
+export const INPUT =
   "w-full rounded border border-border bg-surface px-4 py-2 text-sm text-foreground outline-none transition-colors focus:border-accent/40";
-const PRIMARY =
+export const PRIMARY =
   "rounded bg-accent px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-50";
 
 const STATUS: Record<string, StaticMessageKey> = {

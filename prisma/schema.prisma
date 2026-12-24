@@ -86,6 +86,7 @@ model Workspace {
   linkClicks        LinkClick[]
   webhookEvents     WebhookEvent[]
   operationalEvents OperationalEvent[]
+  funnels           Funnel[]
 
   @@index([ownerId])
 }
@@ -147,6 +148,7 @@ model InstagramAccount {
   dmLogs      DmLog[]
   linkClicks  LinkClick[]
   followerSnapshots FollowerSnapshot[]
+  funnels     Funnel[]
 
   @@index([workspaceId])
 }
@@ -439,4 +441,174 @@ model ConnectConnection {
 model PostbackDelivery {
   id String @id
   createdAt DateTime @default(now())
+}
+
+enum RevenueSource {
+  INSTAGRAM
+  META_ADS
+  YOUTUBE
+  X
+  FACEBOOK
+  LINKEDIN
+  OTHER
+  DIRECT
+}
+
+enum ConversionType {
+  LEAD
+  CALL
+  PURCHASE
+  RENEWAL
+  UPGRADE
+  REFUND
+  DISPUTE
+}
+
+/// One business: its site and the Stripe products it sells. Revenue rows go
+/// away only with the workspace, never with an Instagram account or a contact.
+model Funnel {
+  id                  String    @id @default(cuid())
+  workspaceId         String
+  name                String
+  siteUrl             String
+  instagramAccountId  String?
+  currency            String    @default("BRL")
+  /// Both secrets are encrypted with encryptToken.
+  siteSecret          String
+  stripeWebhookSecret String?
+  stripeProductIds    String[]  @default([])
+  /// Accounts of the site that left the measurement. Only their id is kept, so
+  /// no later notice brings the person back.
+  excludedContacts    String[]  @default([])
+  lastSiteEventAt     DateTime?
+  lastStripeEventAt   DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  workspace        Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  instagramAccount InstagramAccount? @relation(fields: [instagramAccountId], references: [id], onDelete: SetNull)
+  contents         Content[]
+  contacts         Contact[]
+  conversions      Conversion[]
+  stripePayments   StripePayment[]
+
+  @@index([workspaceId])
+}
+
+/// Whatever can bring a sale: a post, an ad, the link in the bio.
+model Content {
+  id           String        @id @default(cuid())
+  funnelId     String
+  source       RevenueSource
+  channel      String?
+  /// See resolveOrigin (lib/revenue/origin.ts).
+  key          String
+  /// Ids of the same post: it can change when the account moves to another app.
+  externalIds  String[]      @default([])
+  title        String
+  thumbnailUrl String?
+  permalink    String?
+  publishedAt  DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  funnel           Funnel          @relation(fields: [funnelId], references: [id], onDelete: Cascade)
+  metrics          ContentMetric[]
+  firstContacts    Contact[]       @relation("ContactFirstContent")
+  lastContacts     Contact[]       @relation("ContactLastContent")
+  firstConversions Conversion[]    @relation("ConversionFirstContent")
+  lastConversions  Conversion[]    @relation("ConversionLastContent")
+
+  @@unique([funnelId, source, key])
+}
+
+/// Totals up to the end of the day, as the network reports them. Null means the
+/// network did not say, which is not zero.
+model ContentMetric {
+  contentId  String
+  date       DateTime @db.Date
+  views      Int?
+  reach      Int?
+  likes      Int?
+  comments   Int?
+  saved      Int?
+  shares     Int?
+  clicks     Int?
+  spendCents Int?
+
+  content Content @relation(fields: [contentId], references: [id], onDelete: Cascade)
+
+  @@id([contentId, date])
+}
+
+model Contact {
+  id             String        @id @default(cuid())
+  funnelId       String
+  /// The id of the account on the site.
+  externalId     String
+  name           String?
+  email          String?
+  phone          String?
+  isTest         Boolean       @default(false)
+  firstSource    RevenueSource
+  firstContentId String?
+  firstTouchAt   DateTime?
+  lastSource     RevenueSource
+  lastContentId  String?
+  lastTouchAt    DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  funnel       Funnel       @relation(fields: [funnelId], references: [id], onDelete: Cascade)
+  firstContent Content?     @relation("ContactFirstContent", fields: [firstContentId], references: [id], onDelete: SetNull)
+  lastContent  Content?     @relation("ContactLastContent", fields: [lastContentId], references: [id], onDelete: SetNull)
+  conversions  Conversion[]
+
+  @@unique([funnelId, externalId])
+}
+
+model Conversion {
+  id             String         @id @default(cuid())
+  funnelId       String
+  contactId      String?
+  type           ConversionType
+  /// "site" or "stripe".
+  provider       String
+  /// The id of the thing itself (in_…, re_…, du_…), never of the notice: a
+  /// repeated notice has to find the row it already wrote.
+  externalId     String
+  subscriptionId String?
+  isTest         Boolean        @default(false)
+  /// Negative on refunds and disputes. Undone means 0, and the row stays.
+  amountCents    Int            @default(0)
+  currency       String
+  occurredAt     DateTime
+  firstSource    RevenueSource
+  firstContentId String?
+  lastSource     RevenueSource
+  lastContentId  String?
+  createdAt      DateTime       @default(now())
+
+  funnel       Funnel   @relation(fields: [funnelId], references: [id], onDelete: Cascade)
+  contact      Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  firstContent Content? @relation("ConversionFirstContent", fields: [firstContentId], references: [id], onDelete: SetNull)
+  lastContent  Content? @relation("ConversionLastContent", fields: [lastContentId], references: [id], onDelete: SetNull)
+
+  @@unique([funnelId, provider, externalId])
+  @@index([funnelId, occurredAt])
+  @@index([funnelId, subscriptionId])
+  @@index([contactId])
+}
+
+/// Which payment settled which invoice: a refund only names the payment.
+model StripePayment {
+  funnelId   String
+  invoiceId  String
+  paymentRef String
+  createdAt  DateTime @default(now())
+
+  funnel Funnel @relation(fields: [funnelId], references: [id], onDelete: Cascade)
+
+  @@id([funnelId, invoiceId, paymentRef])
+  @@index([funnelId, paymentRef])
 }

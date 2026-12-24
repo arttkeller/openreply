@@ -2,14 +2,10 @@
  * Robot clicks are stored but counted nowhere, tested against a real Postgres.
  * Skipped without TEST_DATABASE_URL (see tracked-link-order.db.test.ts).
  */
-import { randomBytes } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
-import { PrismaPg } from "@prisma/adapter-pg";
 import { NextRequest } from "next/server";
-import { Client } from "pg";
+import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { PrismaClient } from "../app/generated/prisma/client";
+import { createTestDatabase, databaseUrl } from "./helpers/test-database";
 
 const state = vi.hoisted(() => ({
   db: undefined as unknown as import("../app/generated/prisma/client").PrismaClient,
@@ -37,10 +33,9 @@ import { GET as dashboard } from "../app/api/dashboard/stats/route";
 import { GET as openLink } from "../app/r/[slug]/route";
 import { getCampaignReportBySlug } from "../lib/reports/data";
 
-const databaseUrl = process.env.TEST_DATABASE_URL;
-const schema = `robot_clicks_${randomBytes(4).toString("hex")}`;
 const POST = "17900000000000001";
 let sql: Client;
+let drop: () => Promise<void>;
 
 const get = (url: string, userAgent = "Instagram 360.0") =>
   new NextRequest(url, { headers: { "user-agent": userAgent } });
@@ -54,18 +49,9 @@ async function click(query: string, userAgent?: string) {
 
 describe.skipIf(!databaseUrl)("robot clicks on a real Postgres", () => {
   beforeAll(async () => {
-    sql = new Client({ connectionString: databaseUrl });
-    await sql.connect();
-    await sql.query(`CREATE SCHEMA "${schema}"`);
-    await sql.query(`SET search_path TO "${schema}"`);
-    const root = path.join(__dirname, "..", "prisma", "migrations");
-    for (const { name } of readdirSync(root, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .sort((a, b) => a.name.localeCompare(b.name)))
-      await sql.query(readFileSync(path.join(root, name, "migration.sql"), "utf8"));
-    state.db = new PrismaClient({
-      adapter: new PrismaPg({ connectionString: databaseUrl }, { schema }),
-    });
+    const database = await createTestDatabase("robot_clicks");
+    ({ sql, drop } = database);
+    state.db = database.db;
     await state.db.user.create({ data: { id: "user", email: "clicks@example.test" } });
     await state.db.workspace.create({
       data: { id: "workspace", name: "Clicks", ownerId: "user" },
@@ -94,11 +80,7 @@ describe.skipIf(!databaseUrl)("robot clicks on a real Postgres", () => {
     });
   });
 
-  afterAll(async () => {
-    await state.db?.$disconnect();
-    await sql?.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-    await sql?.end();
-  });
+  afterAll(() => drop());
 
   it("stores the post, and counts the person but not the robots", async () => {
     const recipient = "AbCdEfGhIjKlMnOpQrSt_-";

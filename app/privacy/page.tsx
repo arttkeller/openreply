@@ -12,7 +12,7 @@ export default function PrivacyPage() {
     <LegalShell
       title="Privacy Policy"
       description="OpenReply helps businesses send Meta-compliant private replies when people comment on connected Instagram posts or reels."
-      updatedAt="May 24, 2026"
+      updatedAt="December 24, 2026"
     >
       <section>
         <h2 className="text-xl font-bold text-white">Data We Collect</h2>
@@ -20,8 +20,9 @@ export default function PrivacyPage() {
           We collect account email addresses for authentication, workspace and
           billing metadata, connected Instagram account identifiers, encrypted
           Instagram access tokens, campaign settings, webhook payloads,
-          comments needed to process campaigns, delivery logs, and operational
-          diagnostics.
+          comments needed to process campaigns, delivery logs, operational
+          diagnostics, and, when a workspace sets up revenue tracking, the
+          signups and payments described below.
         </p>
       </section>
 
@@ -46,6 +47,22 @@ export default function PrivacyPage() {
       </section>
 
       <section>
+        <h2 className="text-xl font-bold text-white">Signups And Payments</h2>
+        <p className="mt-3">
+          A workspace can connect its own site and its Stripe account. The site
+          then sends the account id, name, email and date of each signup, with
+          the campaign parameters of the links that brought the person. Stripe
+          sends the invoices, refunds and disputes of the products the workspace
+          chose, with the name and email of the buyer. OpenReply uses this only
+          to show the workspace which post, ad or link brought each signup and
+          sale. It does not receive full card numbers, and it does not link a
+          sale to the Instagram username of the buyer. For other products of the
+          same Stripe account it keeps only ids, such as those of the invoice,
+          the payment and the refund, and nothing about the person.
+        </p>
+      </section>
+
+      <section>
         <h2 className="text-xl font-bold text-white">Subprocessors</h2>
         <p className="mt-3">
           The production service may use hosting, database, Redis queue, email,
@@ -61,6 +78,13 @@ export default function PrivacyPage() {
           Customers can disconnect Instagram from settings, which removes the
           stored Instagram connection and stops campaigns. For account or data
           deletion, follow the Data Deletion page linked from the footer.
+        </p>
+        <p className="mt-3">
+          Signups and payments are kept until the workspace is deleted. A person
+          can ask the business they bought from to be removed. Their name and
+          email are then deleted, and the sale stays in the totals without them.
+          Only the account id is kept, so that a later notice does not bring the
+          person back.
         </p>
       </section>
 

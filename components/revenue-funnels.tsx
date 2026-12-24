@@ -1,0 +1,435 @@
+"use client";
+
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import type { AccountOption } from "@/components/account-select";
+import { INPUT, PRIMARY } from "@/components/connect-connection";
+import { useI18n } from "@/lib/i18n/provider";
+import { STRIPE_EVENTS } from "@/lib/revenue/stripe-events";
+
+type Funnel = {
+  id: string;
+  name: string;
+  siteUrl: string;
+  instagramAccountId: string | null;
+  currency: string;
+  stripeProductIds: string[];
+  hasStripeSecret: boolean;
+  lastSiteEventAt: string | null;
+  lastStripeEventAt: string | null;
+};
+type Save = (method: "POST" | "PATCH", body: object) => Promise<boolean>;
+
+const LINK = "text-sm underline underline-offset-4 disabled:opacity-50";
+
+async function callFunnels(method: string, body?: object) {
+  const response = await fetch("/api/revenue/funnels", {
+    method,
+    cache: "no-store",
+    headers: { "Content-Type": "application/json" },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const result = await response.json();
+  if (!result.success) throw new Error("Funnel settings refused");
+  return result.data;
+}
+
+export function RevenueFunnels({
+  canManage,
+  accounts,
+}: {
+  canManage: boolean;
+  accounts: AccountOption[];
+}) {
+  const { t } = useI18n();
+  return (
+    <section className="panel rounded p-4 sm:p-6" aria-labelledby="revenue-heading">
+      <h2 id="revenue-heading" className="text-base font-semibold">
+        {t("Revenue by content")}
+      </h2>
+      <p className="mt-2 text-sm text-muted">
+        {t("Receives the signups of your site and the payments of Stripe, and records which post, ad or link brought each one.")}
+      </p>
+      {canManage ? (
+        <FunnelManager accounts={accounts} />
+      ) : (
+        <p className="mt-4 text-sm">
+          {t("Ask your workspace owner or admin to set up revenue.")}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function useFunnels() {
+  const [funnels, setFunnels] = useState<Funnel[] | null>(null);
+  const [siteSecret, setSiteSecret] = useState<string | null>(null);
+  const [failed, setFailed] = useState<"load" | "save" | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(
+    () => callFunnels("GET").then(setFunnels, () => setFailed("load")),
+    []
+  );
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const save: Save = async (method, body) => {
+    setBusy(true);
+    setFailed(null);
+    try {
+      const saved = await callFunnels(method, body);
+      if (saved.siteSecret) setSiteSecret(saved.siteSecret);
+      await load();
+      return true;
+    } catch {
+      setFailed("save");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { funnels, siteSecret, forgetSecret: () => setSiteSecret(null), failed, busy, save };
+}
+
+/** The buttons are far below: without this the answer shows up off the screen. */
+const intoView = (node: HTMLElement | null) =>
+  node?.scrollIntoView({ block: "center" });
+
+function FunnelManager({ accounts }: { accounts: AccountOption[] }) {
+  const { funnels, siteSecret, forgetSecret, failed, busy, save } = useFunnels();
+  return (
+    <div className="mt-4 space-y-6">
+      {failed && <Failure of={failed} />}
+      {siteSecret && (
+        <SiteSecret key={siteSecret} value={siteSecret} onDone={forgetSecret} />
+      )}
+      {funnels && (
+        <FunnelList funnels={funnels} accounts={accounts} busy={busy} save={save} />
+      )}
+    </div>
+  );
+}
+
+function Failure({ of }: { of: "load" | "save" }) {
+  const { t } = useI18n();
+  if (of === "load") return <p role="alert">{t("Could not load connection.")}</p>;
+  return (
+    <p
+      ref={intoView}
+      role="alert"
+      className="rounded border border-error/20 bg-error/10 p-3 text-sm text-error"
+    >
+      {t("That did not work. Check the site address, the product ids and the signing secret, and try again.")}
+    </p>
+  );
+}
+
+type Editing = { accounts: AccountOption[]; busy: boolean; save: Save };
+
+function FunnelList({ funnels, ...editing }: Editing & { funnels: Funnel[] }) {
+  const { t } = useI18n();
+  const create = (
+    <FunnelForm
+      key={funnels.length}
+      accounts={editing.accounts}
+      busy={editing.busy}
+      label="Create funnel"
+      onSave={(fields) => editing.save("POST", fields)}
+    />
+  );
+  if (!funnels.length) return create;
+  return (
+    <>
+      {funnels.map((funnel) => (
+        <SavedFunnel key={funnel.id} funnel={funnel} {...editing} />
+      ))}
+      <Collapsed title={t("Add another business")}>{create}</Collapsed>
+    </>
+  );
+}
+
+function Collapsed({
+  title,
+  open,
+  children,
+}: {
+  title: string;
+  open?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <details className="text-sm" open={open}>
+      <summary className="cursor-pointer underline underline-offset-4">{title}</summary>
+      <div className="mt-3">{children}</div>
+    </details>
+  );
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="block space-y-2 text-sm font-medium">
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function SiteSecret({ value, onDone }: { value: string; onDone: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div
+      ref={intoView}
+      role="status"
+      className="space-y-3 rounded border border-accent/40 p-3"
+    >
+      <p className="text-sm font-medium">
+        {t("Copy this secret now and save it on your site. It is not shown again.")}
+      </p>
+      <Copyable label={t("Secret of the site")} value={value} />
+      <button type="button" onClick={onDone} className={LINK}>
+        {t("I saved it")}
+      </button>
+    </div>
+  );
+}
+
+function Copyable({ label, value }: { label: string; value: string }) {
+  const { t } = useI18n();
+  return (
+    <div>
+      <p className="text-xs text-muted">{label}</p>
+      <div className="mt-1 flex items-start justify-between gap-3">
+        <code className="min-w-0 break-all text-xs">{value}</code>
+        <button
+          type="button"
+          aria-label={`${t("Copy")}: ${label}`}
+          onClick={() => void navigator.clipboard?.writeText(value)}
+          className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:border-border-hover hover:text-foreground"
+        >
+          {t("Copy")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SavedFunnel({
+  funnel,
+  accounts,
+  busy,
+  save,
+}: Editing & { funnel: Funnel }) {
+  const { t, locale } = useI18n();
+  const { id } = funnel;
+  const date = (value: string | null) =>
+    value ? new Date(value).toLocaleString(locale) : t("never");
+  const address = (kind: string) =>
+    `${window.location.origin}/api/revenue/${kind}/${id}`;
+
+  return (
+    <div className="space-y-4 border-b border-border pb-6">
+      <div>
+        <p className="text-sm font-semibold">{funnel.name}</p>
+        <p className="text-xs text-muted">{funnel.siteUrl}</p>
+      </div>
+      <ul className="space-y-1 text-xs text-muted">
+        <li>{t("Last signup notice: {date}", { date: date(funnel.lastSiteEventAt) })}</li>
+        <li>{t("Last Stripe notice: {date}", { date: date(funnel.lastStripeEventAt) })}</li>
+      </ul>
+      <Copyable label={t("Address for the signups")} value={address("ingest")} />
+      <Copyable label={t("Address for Stripe")} value={address("stripe")} />
+      <StripeSecretForm
+        saved={funnel.hasStripeSecret}
+        busy={busy}
+        onSave={(stripeWebhookSecret) => save("PATCH", { id, stripeWebhookSecret })}
+      />
+      <Collapsed title={t("Edit")}>
+        <FunnelForm
+          funnel={funnel}
+          accounts={accounts}
+          busy={busy}
+          label="Save changes"
+          onSave={(fields) => save("PATCH", { id, ...fields })}
+        />
+      </Collapsed>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          if (confirm(t("The signups stop until you save the new secret on your site. Continue?")))
+            void save("PATCH", { id, newSiteSecret: true });
+        }}
+        className={LINK}
+      >
+        {t("Create a new secret for the site")}
+      </button>
+    </div>
+  );
+}
+
+function StripeSecretForm({
+  saved,
+  busy,
+  onSave,
+}: {
+  saved: boolean;
+  busy: boolean;
+  onSave: (secret: string) => Promise<boolean>;
+}) {
+  const { t } = useI18n();
+  const [secret, setSecret] = useState("");
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void onSave(secret).then((done) => done && setSecret(""));
+      }}
+    >
+      <Collapsed title={t("How to connect Stripe")} open={!saved}>
+        <ol className="list-decimal space-y-2 pl-5">
+          <li>{t("In Stripe, open dashboard.stripe.com/webhooks, create an event destination and choose your account.")}</li>
+          <li>{t("Choose the Snapshot format, not Thin, and the latest API version.")}</li>
+          <li>
+            {t("Select these events:")}
+            <ul className="mt-1 space-y-1">
+              {STRIPE_EVENTS.map((event) => (
+                <li key={event}>
+                  <code className="text-xs">{event}</code>
+                </li>
+              ))}
+            </ul>
+          </li>
+          <li>{t("Continue, choose Webhook endpoint and paste the address for Stripe.")}</li>
+          <li>{t("After saving, click Reveal secret and copy the value to the field below.")}</li>
+        </ol>
+      </Collapsed>
+      <Field label={t("Signing secret of the Stripe endpoint")}>
+        <input
+          type="password"
+          autoComplete="off"
+          value={secret}
+          onChange={(event) => setSecret(event.target.value)}
+          required
+          className={INPUT}
+        />
+      </Field>
+      <p className="text-xs text-muted">
+        {saved
+          ? t("A secret is already saved. Paste another one only to replace it.")
+          : t("It starts with whsec_. It is encrypted and never shown again.")}
+      </p>
+      <button disabled={busy || !secret} className={PRIMARY}>
+        {busy ? t("Saving…") : t("Save signing secret")}
+      </button>
+    </form>
+  );
+}
+
+const BLANK = {
+  name: "",
+  siteUrl: "",
+  instagramAccountId: null as string | null,
+  currency: "BRL",
+  stripeProductIds: [] as string[],
+};
+
+function readFields(form: HTMLFormElement): typeof BLANK {
+  const data = new FormData(form);
+  const text = (name: string) => String(data.get(name) ?? "").trim();
+  return {
+    name: text("name"),
+    siteUrl: text("siteUrl"),
+    instagramAccountId: text("instagramAccountId") || null,
+    currency: text("currency"),
+    stripeProductIds: text("stripeProductIds").split(/[\s,]+/).filter(Boolean),
+  };
+}
+
+function FunnelForm({
+  funnel = BLANK,
+  accounts,
+  busy,
+  label,
+  onSave,
+}: {
+  funnel?: typeof BLANK;
+  accounts: AccountOption[];
+  busy: boolean;
+  label: "Create funnel" | "Save changes";
+  onSave: (fields: typeof BLANK) => Promise<boolean>;
+}) {
+  const { t } = useI18n();
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void onSave(readFields(event.currentTarget));
+  }
+  return (
+    <form className="space-y-4" onSubmit={submit}>
+      <Field label={t("Name of the business")}>
+        <input name="name" defaultValue={funnel.name} maxLength={80} required className={INPUT} />
+      </Field>
+      <Field label={t("Address of the site")}>
+        <input
+          name="siteUrl"
+          type="url"
+          pattern="https://.+"
+          placeholder="https://"
+          defaultValue={funnel.siteUrl}
+          required
+          className={INPUT}
+        />
+      </Field>
+      <Field label={t("Instagram account")}>
+        <AccountPicker accounts={accounts} selected={funnel.instagramAccountId} />
+      </Field>
+      <Field label={t("Currency")}>
+        <input
+          name="currency"
+          pattern="[A-Za-z]{3}"
+          defaultValue={funnel.currency}
+          required
+          className={INPUT}
+        />
+      </Field>
+      <Field label={t("Codes of the Stripe products, one per line")}>
+        <textarea
+          name="stripeProductIds"
+          rows={3}
+          placeholder="prod_"
+          defaultValue={funnel.stripeProductIds.join("\n")}
+          required
+          className={INPUT}
+        />
+      </Field>
+      <p className="text-xs text-muted">
+        {t("The code starts with prod_. In Stripe, open dashboard.stripe.com/products and click the product to copy it.")}{" "}
+        {t("Only these products count. A sale without a Stripe invoice does not show up here.")}
+      </p>
+      <button disabled={busy} className={PRIMARY}>
+        {t(busy ? "Saving…" : label)}
+      </button>
+    </form>
+  );
+}
+
+function AccountPicker({
+  accounts,
+  selected,
+}: {
+  accounts: AccountOption[];
+  selected: string | null;
+}) {
+  const { t } = useI18n();
+  return (
+    <select name="instagramAccountId" defaultValue={selected ?? ""} className={INPUT}>
+      <option value="">{t("None")}</option>
+      {accounts.map(({ id, username }) => (
+        <option key={id} value={id}>
+          @{username}
+        </option>
+      ))}
+    </select>
+  );
+}

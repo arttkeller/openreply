@@ -8,6 +8,7 @@ import { ConnectConnection } from "@/components/connect-connection";
 import { connectErrorText } from "@/lib/connect/error-text";
 import { ZernioConnection } from "@/components/zernio-connection";
 import { InstagramConnectNotice } from "@/components/instagram-connect-notice";
+import { RevenueFunnels } from "@/components/revenue-funnels";
 
 type ConnectedAccount = AccountOption & {
   provider?: "META" | "ZERNIO" | "CONNECT";
@@ -231,6 +232,23 @@ function InstagramAccounts({ accounts }: { accounts: ConnectedAccount[] }) {
   );
 }
 
+function Connections({
+  canManage,
+  accounts = [],
+}: {
+  canManage: boolean;
+  accounts?: ConnectedAccount[];
+}) {
+  return (
+    <>
+      <ConnectConnection canManage={canManage} />
+      <ZernioConnection canManage={canManage} />
+      <InstagramAccounts accounts={accounts} />
+      <RevenueFunnels canManage={canManage} accounts={accounts} />
+    </>
+  );
+}
+
 export default function SettingsPage() {
   const { t, label } = useI18n();
   const [data, setData] = useState<SettingsData | null>(null);
@@ -314,10 +332,7 @@ export default function SettingsPage() {
         <p className="text-sm text-muted">{t("Saved in this browser. Campaign messages stay unchanged.")}</p>
       </section>
 
-      <ConnectConnection canManage={canManageMembers} />
-      <ZernioConnection canManage={canManageMembers} />
-
-      <InstagramAccounts accounts={data?.instagramAccounts ?? []} />
+      <Connections canManage={canManageMembers} accounts={data?.instagramAccounts} />
 
       <section className="panel rounded p-4 sm:p-6">
         <h2 className="text-base font-semibold mb-6">{t("Team")}</h2>
