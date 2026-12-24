@@ -1843,3 +1843,171 @@ it("retains the public reply claim if sending succeeded but its log write failed
   expect(sendCommentReply).toHaveBeenCalledTimes(1);
   expect(mockSendPrivateReply).toHaveBeenCalledTimes(1);
 });
+
+describe("DM Worker — the post behind each link", () => {
+  const POST = "17900000000000001";
+  const AD = "17900000000000099";
+  const token = hashRecipientId("commenter_999");
+  const link = {
+    slug: "abc123",
+    label: "Primary campaign link",
+    destinationUrl: "https://example.com",
+  };
+  const linkUrl = `http://localhost:3000/r/abc123?r=${token}`;
+  const opening = {
+    openingDmEnabled: true,
+    openingDmMessage: "Hey!",
+    openingDmButtonLabel: "Get the link",
+  };
+
+  async function comment(automation: Record<string, unknown>, job = {}) {
+    mockPrisma.automation.findMany.mockResolvedValue([
+      { ...mockAutomation, trackedLinks: [link], ...automation },
+    ]);
+    await getProcessor()(createMockJob({ ...mockJobData, mediaId: POST, ...job }));
+  }
+  async function tap(payload: string, automation = {}, job = {}) {
+    mockPrisma.automation.findFirst.mockResolvedValue({
+      ...mockAutomation,
+      trackedLinks: [link],
+      ...automation,
+    });
+    await getProcessor()(
+      createMockPostbackJob({
+        instagramAccountId: "ig_456",
+        userId: "commenter_999",
+        payload,
+        ...job,
+      })
+    );
+  }
+  const urlsOf = (send: typeof mockSendDirectMessage) =>
+    send.mock.calls[0][4].map(({ url }: { url: string }) => url);
+
+  it("puts the commented post in the link and in the log", async () => {
+    await comment({});
+
+    expect(urlsOf(mockSendPrivateReplyWithLinkButton)).toEqual([`${linkUrl}&p=${POST}`]);
+    expect(mockPrisma.dmLog.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ status: "PENDING", mediaId: POST }),
+      })
+    );
+  });
+
+  it("uses the original post when the comment was left on an ad", async () => {
+    await comment({}, { mediaId: AD, originalMediaId: POST });
+
+    expect(urlsOf(mockSendPrivateReplyWithLinkButton)).toEqual([`${linkUrl}&p=${POST}`]);
+    expect(mockPrisma.dmLog.upsert.mock.calls[0][0].create.mediaId).toBe(POST);
+  });
+
+  it("keeps the post in links written in the text when Meta rejects the button", async () => {
+    mockSendPrivateReplyWithLinkButton.mockRejectedValue(
+      new MetaApiError(100, undefined, undefined, "Invalid template")
+    );
+    await comment({
+      dmMessage: "Here: {link}",
+      trackedLinks: [link, { ...link, slug: "def456", label: "Second" }],
+    });
+
+    const text = mockSendPrivateReply.mock.calls[0][3];
+    expect(text).toContain(`/r/abc123?r=${token}&p=${POST}`);
+    expect(text).toContain(`/r/def456?r=${token}&p=${POST}`);
+  });
+
+  it("logs the post of a comment that could not be answered", async () => {
+    await comment({
+      instagramAccount: { ...mockAutomation.instagramAccount, accessToken: null },
+    });
+    mockDecryptToken.mockImplementation(() => {
+      throw new Error("bad key");
+    });
+    await comment({});
+
+    expect(
+      mockPrisma.dmLog.upsert.mock.calls.map(([{ create }]) => [create.status, create.mediaId])
+    ).toEqual([
+      ["FAILED", POST],
+      ["FAILED", POST],
+    ]);
+  });
+
+  it.each([
+    ["an opening message", opening, `reveal:auto_789:open:${POST}`],
+    [
+      "an opening message with a follow gate",
+      { ...opening, requireFollow: true },
+      `followcheck:auto_789:open:${POST}`,
+    ],
+    ["a follow prompt", { requireFollow: true }, `followcheck:auto_789::${POST}`],
+  ])("sends the post along with the button of %s", async (_name, automation, payload) => {
+    mockGetUserFollowStatus.mockResolvedValue(false);
+    await comment(automation);
+
+    expect(mockSendPrivateReplyWithButton.mock.calls[0][5]).toBe(payload);
+  });
+
+  it.each([
+    `reveal:auto_789:open:${POST}`,
+    `followcheck:auto_789:open:${POST}`,
+    `followcheck:auto_789::${POST}`,
+  ])("delivers the link of the post after a tap on %s", async (payload) => {
+    await tap(payload, { requireFollow: payload.startsWith("followcheck") });
+
+    expect(urlsOf(mockSendDirectMessageWithLinkButton)).toEqual([`${linkUrl}&p=${POST}`]);
+    expect(mockPrisma.dmLog.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ status: "SENT", mediaId: POST }),
+        update: expect.objectContaining({ status: "SENT", mediaId: POST }),
+      })
+    );
+  });
+
+  it("delivers the post on the read fallback", async () => {
+    await tap(`reveal:auto_789::${POST}`, {}, { fallback: true });
+
+    expect(urlsOf(mockSendDirectMessageWithLinkButton)).toEqual([`${linkUrl}&p=${POST}`]);
+  });
+
+  it.each(["reveal:auto_789", "reveal:auto_789:open", "reveal:auto_789:open:not-a-post"])(
+    "still answers a button without a post (%s), and keeps the post already logged",
+    async (payload) => {
+      await tap(payload);
+
+      expect(urlsOf(mockSendDirectMessageWithLinkButton)).toEqual([linkUrl]);
+      const { update } = mockPrisma.dmLog.upsert.mock.calls[0][0];
+      expect(update.mediaId).toBeUndefined();
+    }
+  );
+
+  it("treats an opening tap with a post as an opening tap, and repeats the post in the prompt", async () => {
+    mockGetUserFollowStatus.mockResolvedValue(false);
+    await tap(`followcheck:auto_789:open:${POST}`, { requireFollow: true });
+
+    // Not delayed for a re-check: the ":open" marker is still read.
+    expect(mockQueueAdd).not.toHaveBeenCalled();
+    expect(mockSendDirectMessageWithButton.mock.calls[0][5]).toBe(
+      `followcheck:auto_789::${POST}`
+    );
+  });
+
+  it("sends no post to someone who wrote in the Direct", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([
+      { ...mockAutomation, dmTriggerEnabled: true, trackedLinks: [link] },
+    ]);
+    await getProcessor()({
+      name: "process-message",
+      data: {
+        instagramAccountId: "ig_456",
+        messageId: "mid",
+        messageText: "LINK",
+        senderId: "commenter_999",
+      },
+      id: "message_job",
+      attemptsMade: 0,
+    });
+
+    expect(urlsOf(mockSendDirectMessageWithLinkButton)).toEqual([linkUrl]);
+  });
+});

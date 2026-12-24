@@ -6,7 +6,11 @@ import {
   normalizeTopKeywords,
   summarizeDmStatuses,
 } from "../lib/tracking/analytics";
-import { hashRecipientId, parseRecipientToken } from "../lib/tracking/server";
+import {
+  hashRecipientId,
+  parseMediaId,
+  parseRecipientToken,
+} from "../lib/tracking/server";
 import {
   buildTrackedUrl,
   extractFirstUrl,
@@ -129,6 +133,18 @@ describe("per-recipient click tracking", () => {
         recipientToken: "tok",
       })
     ).toBe("Grab it here: https://manychat-alternative.com/r/abc123?r=tok");
+  });
+
+  it("adds the post to the link, with or without a recipient", () => {
+    const base = "https://manychat-alternative.com";
+    expect(buildTrackedUrl("abc123", base, "tok", "179")).toBe(`${base}/r/abc123?r=tok&p=179`);
+    expect(buildTrackedUrl("abc123", base, undefined, "179")).toBe(`${base}/r/abc123?p=179`);
+  });
+
+  it("accepts only an Instagram post id", () => {
+    expect(parseMediaId("17900000000000001")).toBe("17900000000000001");
+    for (const value of [undefined, null, "", "media_1", "1".repeat(26), "179&x=1", " 179"])
+      expect(parseMediaId(value)).toBeNull();
   });
 
   it("derives a stable, URL-safe token that hides the recipient ID", () => {

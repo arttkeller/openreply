@@ -233,6 +233,9 @@ model DmLog {
   commenterName String?
   commentText   String
   commentId     String
+  // The post the comment was left on, or the post an ad was made from. Null
+  // when the person wrote in the Direct.
+  mediaId       String?
   matchedKeyword String?
   status        DmStatus @default(PENDING)
   attempts      Int      @default(0)
@@ -307,6 +310,10 @@ model LinkClick {
   // Token from the link's `?r=` (hashRecipientId), set on links sent in a DM.
   // Clicks are counted once per recipient, falling back to ipHash without it.
   recipientHash      String?
+  // The post behind the link, from its `?p=`.
+  mediaId            String?
+  // Link previews and crawlers: kept, never counted.
+  isBot              Boolean  @default(false)
   userAgent          String?
   referrer           String?
   createdAt          DateTime @default(now())

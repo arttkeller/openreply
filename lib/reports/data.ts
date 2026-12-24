@@ -86,6 +86,7 @@ export async function getCampaignReportBySlug(shareSlug: string, locale: Locale 
         where: {
           workspaceId: automation.workspaceId,
           automationId: automation.id,
+          isBot: false,
         },
         select: { ...CLICK_ROW_SELECT, trackedLinkId: true, createdAt: true },
       }),

@@ -78,7 +78,8 @@ export function renderMessageWithoutLink({
 export function buildTrackedUrl(
   slug: string,
   baseUrl?: string,
-  recipientToken?: string
+  recipientToken?: string,
+  mediaId?: string | null
 ) {
   const resolvedBaseUrl =
     baseUrl ??
@@ -87,7 +88,11 @@ export function buildTrackedUrl(
       : process.env.NEXTAUTH_URL ?? "http://localhost:3000");
 
   const url = `${resolvedBaseUrl.replace(/\/$/, "")}/r/${slug}`;
-  return recipientToken ? `${url}?r=${recipientToken}` : url;
+  const query = new URLSearchParams({
+    ...(recipientToken ? { r: recipientToken } : {}),
+    ...(mediaId ? { p: mediaId } : {}),
+  }).toString();
+  return query ? `${url}?${query}` : url;
 }
 
 export function renderMessageWithTracking({
@@ -96,12 +101,14 @@ export function renderMessageWithTracking({
   trackedLinks,
   baseUrl,
   recipientToken,
+  mediaId,
 }: {
   message: string;
   commenterName?: string | null;
   trackedLinks?: MessageTrackedLink[];
   baseUrl?: string;
   recipientToken?: string;
+  mediaId?: string | null;
 }) {
   let rendered = dropFirstName(message).replace(
     /\{username\}/gi,
@@ -111,7 +118,12 @@ export function renderMessageWithTracking({
 
   if (!primaryLink) return rendered;
 
-  const trackedUrl = buildTrackedUrl(primaryLink.slug, baseUrl, recipientToken);
+  const trackedUrl = buildTrackedUrl(
+    primaryLink.slug,
+    baseUrl,
+    recipientToken,
+    mediaId
+  );
 
   if (/\{link\}/i.test(rendered)) {
     return rendered.replace(/\{link\}/gi, trackedUrl);

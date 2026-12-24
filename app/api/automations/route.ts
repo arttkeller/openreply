@@ -192,7 +192,7 @@ export async function GET(request: NextRequest) {
       _count: { _all: true },
     }),
     prisma.linkClick.findMany({
-      where: { workspaceId },
+      where: { workspaceId, isBot: false },
       select: CLICK_ROW_SELECT,
     }),
     prisma.dmLog.groupBy({

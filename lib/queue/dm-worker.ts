@@ -19,6 +19,7 @@ import {
   type ProcessPostbackJob,
   type ProcessFollowUpJob,
 } from "./client";
+import { buildPostbackPayload, parsePostbackPayload } from "./postback-payload";
 import { prisma } from "@/lib/db/client";
 import {
   MetaApiError,
@@ -52,7 +53,7 @@ import {
   renderMessageWithoutLink,
 } from "@/lib/tracking/message";
 import { TRACKED_LINK_ORDER } from "@/lib/tracking/link-order";
-import { hashRecipientId } from "@/lib/tracking/server";
+import { hashRecipientId, parseMediaId } from "@/lib/tracking/server";
 
 import { ZernioApiError } from "@/lib/zernio/client";
 
@@ -150,10 +151,11 @@ type WorkerTrackedLink = {
 function buildLinkButtons(
   trackedLinks: WorkerTrackedLink[],
   primaryLabel: string | null,
-  recipientToken: string
+  recipientToken: string,
+  mediaId?: string | null
 ): { title: string; url: string }[] {
   return trackedLinks.slice(0, 3).map((link, index) => ({
-    url: buildTrackedUrl(link.slug, undefined, recipientToken),
+    url: buildTrackedUrl(link.slug, undefined, recipientToken, mediaId),
     title:
       (index === 0 ? primaryLabel : link.label) || link.label || "Open link",
   }));
@@ -169,7 +171,8 @@ function buildInlineLinkFallback(
   commenterName: string | null | undefined,
   trackedLinks: WorkerTrackedLink[],
   bodyText: string,
-  recipientToken: string
+  recipientToken: string,
+  mediaId?: string | null
 ): string {
   const base =
     renderMessageWithTracking({
@@ -177,10 +180,11 @@ function buildInlineLinkFallback(
       commenterName,
       trackedLinks,
       recipientToken,
+      mediaId,
     }) || bodyText;
   const extraUrls = trackedLinks
     .slice(1)
-    .map((link) => buildTrackedUrl(link.slug, undefined, recipientToken));
+    .map((link) => buildTrackedUrl(link.slug, undefined, recipientToken, mediaId));
   return extraUrls.length > 0 ? `${base}\n${extraUrls.join("\n")}` : base;
 }
 
@@ -217,12 +221,14 @@ async function sendRevealDirectMessage({
   userId,
   commenterName,
   context,
+  mediaId,
 }: {
   accessToken: InstagramContext;
   automation: RevealAutomation;
   userId: string;
   commenterName: string | null;
   context: string;
+  mediaId?: string | null;
 }): Promise<void> {
   const dmMessage = await fillFirstName(automation.dmMessage, accessToken, userId);
   if (automation.trackedLinks.length === 0) {
@@ -249,7 +255,8 @@ async function sendRevealDirectMessage({
   const buttons = buildLinkButtons(
     automation.trackedLinks,
     automation.linkButtonLabel,
-    recipientToken
+    recipientToken,
+    mediaId
   );
 
   try {
@@ -279,7 +286,8 @@ async function sendRevealDirectMessage({
           commenterName,
           automation.trackedLinks,
           bodyText,
-          recipientToken
+          recipientToken,
+          mediaId
         ),
       });
     } catch (fallbackError) {
@@ -293,6 +301,11 @@ function connectionScope(data: DmQueueJob) {
   return data.accountConnectionId ? { instagramAccountId: data.accountConnectionId } : {};
 }
 
+/** The post people saw: a comment on an ad counts for the post behind it. */
+function getSourceMediaId({ originalMediaId, mediaId }: ProcessCommentJob) {
+  return parseMediaId(originalMediaId ?? mediaId);
+}
+
 async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
   const {
     instagramAccountId,
@@ -304,6 +317,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     originalMediaId,
   } = job.data;
   const requeueAttempt = job.data.requeueAttempt ?? 0;
+  const sourceMediaId = getSourceMediaId(job.data);
 
   const automations = await prisma.automation.findMany({
     where: {
@@ -384,8 +398,8 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
       continue;
     }
 
-    if (!hasInstagramCredentials(automation.instagramAccount)) {
-      await prisma.dmLog.upsert({
+    const failWithoutAccess = (errorMessage: string) =>
+      prisma.dmLog.upsert({
         where: {
           automationId_commentId: {
             automationId: automation.id,
@@ -400,15 +414,16 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           commenterName,
           commentText,
           commentId,
+          mediaId: sourceMediaId,
           matchedKeyword: matchResult.matchedKeyword,
           status: "FAILED",
-          errorMessage: "No Instagram access token available",
+          errorMessage,
         },
-        update: {
-          status: "FAILED",
-          errorMessage: "No Instagram access token available",
-        },
+        update: { status: "FAILED", errorMessage },
       });
+
+    if (!hasInstagramCredentials(automation.instagramAccount)) {
+      await failWithoutAccess("No Instagram access token available");
       continue;
     }
 
@@ -419,30 +434,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         `${job.id}:${automation.id}`
       );
     } catch {
-      await prisma.dmLog.upsert({
-        where: {
-          automationId_commentId: {
-            automationId: automation.id,
-            commentId,
-          },
-        },
-        create: {
-          workspaceId: automation.workspaceId,
-          automationId: automation.id,
-          instagramAccountId: automation.instagramAccountId,
-          commenterId,
-          commenterName,
-          commentText,
-          commentId,
-          matchedKeyword: matchResult.matchedKeyword,
-          status: "FAILED",
-          errorMessage: "Failed to decrypt Instagram access token",
-        },
-        update: {
-          status: "FAILED",
-          errorMessage: "Failed to decrypt Instagram access token",
-        },
-      });
+      await failWithoutAccess("Failed to decrypt Instagram access token");
       continue;
     }
 
@@ -453,6 +445,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         automationId: automation.id,
         instagramAccountId: automation.instagramAccountId,
         commenterId, commenterName, commentText, commentId,
+        mediaId: sourceMediaId,
         matchedKeyword: matchResult.matchedKeyword,
         status: "PENDING",
       },
@@ -694,7 +687,12 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           buttonTitle: automation.openingDmButtonLabel as string,
           // The ":open" marker tells a tap here apart from the follow prompt's
           // own "I'm following" button, which sends the same prefix.
-          payload: `${automation.requireFollow ? "followcheck" : "reveal"}:${automation.id}:open`,
+          payload: buildPostbackPayload(
+            automation.requireFollow ? "followcheck" : "reveal",
+            automation.id,
+            sourceMediaId,
+            "open"
+          ),
           postId: mediaId,
         });
       } else if (sendFollowPrompt) {
@@ -710,7 +708,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           commentId: commentId,
           text: promptText,
           buttonTitle: automation.followPromptButtonLabel || "i'm following",
-          payload: `followcheck:${automation.id}`,
+          payload: buildPostbackPayload("followcheck", automation.id, sourceMediaId),
           postId: mediaId,
         });
       } else if (automation.trackedLinks.length > 0) {
@@ -723,7 +721,8 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
         const buttons = buildLinkButtons(
           automation.trackedLinks,
           automation.linkButtonLabel,
-          hashRecipientId(commenterId)
+          hashRecipientId(commenterId),
+          sourceMediaId
         );
 
         try {
@@ -750,7 +749,8 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
             commenterName,
             automation.trackedLinks,
             bodyText,
-            hashRecipientId(commenterId)
+            hashRecipientId(commenterId),
+            sourceMediaId
           );
           try {
             await sendPrivateReply({
@@ -770,6 +770,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           commenterName,
           trackedLinks: automation.trackedLinks,
           recipientToken: hashRecipientId(commenterId),
+          mediaId: sourceMediaId,
         });
         await sendPrivateReply({
           context: accessToken,
@@ -905,14 +906,9 @@ async function sendFollowRecheckAck({
 async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
   const { instagramAccountId, userId, payload, fallback } = job.data;
 
-  const isFollowCheck = payload.startsWith("followcheck:");
-  if (!isFollowCheck && !payload.startsWith("reveal:")) return;
-  // The opening DM's button appends ":open" to the payload; the follow
-  // prompt's button does not. Automation ids are cuids and contain no colon.
-  const [automationId, marker] = payload
-    .slice(isFollowCheck ? "followcheck:".length : "reveal:".length)
-    .split(":");
-  const fromOpeningDm = marker === "open";
+  const button = parsePostbackPayload(payload);
+  if (!button) return;
+  const { isFollowCheck, automationId, fromOpeningDm, mediaId } = button;
 
   const automation = await prisma.automation.findFirst({
     where: { id: automationId, isActive: true, ...connectionScope(job.data) },
@@ -1084,7 +1080,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
               text: promptText,
               buttonTitle:
                 automation.followPromptButtonLabel || "i'm following",
-              payload: `followcheck:${automation.id}`,
+              payload: buildPostbackPayload("followcheck", automation.id, mediaId),
             }),
         });
       } catch (error) {
@@ -1114,6 +1110,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
         commenterName,
         commentText: "(button tap)",
         commentId: dedupeId,
+        mediaId,
         status: "SKIPPED_PLAN_LIMIT",
         errorMessage: `Monthly DM limit reached (${usage.limit})`,
       },
@@ -1132,6 +1129,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
           userId: userId,
           commenterName: commenterName,
           context: "postback",
+          mediaId,
         }),
     });
     if (!delivered) {
@@ -1178,10 +1176,17 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
         commenterName,
         commentText: "(button tap)",
         commentId: dedupeId,
+        mediaId,
         status: "SENT",
         dmSentAt: new Date(),
       },
-      update: { status: "SENT", dmSentAt: new Date(), errorMessage: null },
+      // One row per person: it holds the post of the last tap that had one.
+      update: {
+        status: "SENT",
+        dmSentAt: new Date(),
+        errorMessage: null,
+        mediaId: mediaId ?? undefined,
+      },
     });
   } catch (originalError) {
     const error = classifySendError(originalError);
@@ -1220,6 +1225,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
         commenterName,
         commentText: "(button tap)",
         commentId: dedupeId,
+        mediaId,
         status: "FAILED",
         errorMessage: formatError(error),
         dmDeliveryUnconfirmed: isDeliveryUnconfirmed(error),
@@ -1467,7 +1473,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
           userId: senderId,
           text: promptText,
           buttonTitle: automation.followPromptButtonLabel || "I'm following ✅",
-          payload: `followcheck:${automation.id}`,
+          payload: buildPostbackPayload("followcheck", automation.id),
         });
       } else {
         await sendRevealDirectMessage({

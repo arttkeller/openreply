@@ -30,6 +30,11 @@ export function parseRecipientToken(value: string | null) {
   return /^[A-Za-z0-9_-]{22}$/.test(value) ? value : null;
 }
 
+/** Accepts only an Instagram post id, which is a plain number. */
+export function parseMediaId(value: string | null | undefined) {
+  return value && /^\d{1,25}$/.test(value) ? value : null;
+}
+
 export function getRequestIp(request: Request) {
   const forwardedFor = request.headers.get("x-forwarded-for");
   if (forwardedFor) {

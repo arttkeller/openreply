@@ -123,11 +123,16 @@ export async function GET(request: NextRequest) {
       _count: { _all: true },
     }),
     prisma.linkClick.findMany({
-      where: { workspaceId, createdAt: { gte: monthStart }, ...accountFilter },
+      where: {
+        workspaceId,
+        isBot: false,
+        createdAt: { gte: monthStart },
+        ...accountFilter,
+      },
       select: CLICK_ROW_SELECT,
     }),
     prisma.linkClick.findMany({
-      where: { workspaceId, ...accountFilter },
+      where: { workspaceId, isBot: false, ...accountFilter },
       select: CLICK_ROW_SELECT,
     }),
     prisma.dmLog.groupBy({

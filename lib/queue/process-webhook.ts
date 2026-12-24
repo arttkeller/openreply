@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db/client';
 import { getDMQueue, MESSAGE_JOB_NAME, POSTBACK_JOB_NAME } from '@/lib/queue/client';
+import { buildPostbackPayload } from '@/lib/queue/postback-payload';
 import { parseCommentEvents, parseMessageEvents, parsePostbackEvents, parseReadEvents } from '@/lib/meta/webhook';
 import { Prisma, type InstagramProvider } from '@/app/generated/prisma/client';
 
@@ -149,13 +150,21 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
           },
         },
         select: {
+          mediaId: true,
           automation: {
             select: {
               id: true,
             },
           },
         },
+        orderBy: { createdAt: "asc" },
       });
+      // Oldest first, so each campaign keeps the post of its latest comment.
+      const lastPosts = new Map(
+        openingLogs
+          .filter((log) => log.mediaId)
+          .map((log) => [log.automation.id, log.mediaId] as const)
+      );
 
       const scheduledAutomationIds = new Set<string>();
       for (const log of openingLogs) {
@@ -169,7 +178,7 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
             instagramAccountId: event.instagramAccountId,
           accountConnectionId: accountMap.get(event.instagramAccountId)?.id,
             userId: event.userId,
-            payload: `reveal:${automation.id}`,
+            payload: buildPostbackPayload("reveal", automation.id, lastPosts.get(automation.id)),
             fallback: true,
           },
           {

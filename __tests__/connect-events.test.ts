@@ -208,6 +208,24 @@ describe("Connect webhook events", () => {
     );
   });
 
+  it("sends the post of the latest comment with the message after a read receipt", async () => {
+    // Oldest first: a keyword sent in the Direct has no post and must not hide it.
+    mockPrisma.dmLog.findMany.mockResolvedValue([
+      { mediaId: "17900000000000001", automation: { id: "campaign" } },
+      { mediaId: "17900000000000003", automation: { id: "other" } },
+      { mediaId: "17900000000000002", automation: { id: "campaign" } },
+      { mediaId: null, automation: { id: "campaign" } },
+    ]);
+    await deliver(event("instagram.message.read", { fromId: "person", messageId: "mid-1" }));
+    expect(mockPrisma.dmLog.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ orderBy: { createdAt: "asc" } })
+    );
+    expect(queueAdd.mock.calls.map(([, data]) => data.payload)).toEqual([
+      "reveal:campaign::17900000000000002",
+      "reveal:other::17900000000000003",
+    ]);
+  });
+
   it("stores the story a message answers or mentions, in Meta's format", async () => {
     await deliver(message({ storyReply: { storyId: "story-1", url: "https://cdn/story" } }));
     await deliver(message({ type: "story_mention", text: "", storyMention: true }));
