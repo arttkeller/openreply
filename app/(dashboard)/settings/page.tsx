@@ -13,6 +13,8 @@ type ConnectedAccount = AccountOption & {
   provider?: "META" | "ZERNIO" | "CONNECT";
   tokenExpiresAt: string | null;
   webhookSubscribed: boolean;
+  /** What disconnecting deletes along with the account. */
+  _count: { automations: number; dmLogs: number };
 };
 
 interface SettingsData {
@@ -150,14 +152,16 @@ function InstagramAccounts({ accounts }: { accounts: ConnectedAccount[] }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function disconnectInstagram(instagramAccountId: string) {
-    if (!confirm(t("Disconnect Instagram? Campaigns for this account will stop sending DMs."))) {
-      return;
-    }
+  async function disconnectInstagram({ id, username, _count }: ConnectedAccount) {
+    const warning = t(
+      "Disconnect @{username}? OpenReply will permanently delete its campaigns ({campaigns}), message records ({records}), links, clicks and follower history.",
+      { username, campaigns: _count.automations, records: _count.dmLogs }
+    );
+    if (!confirm(warning)) return;
 
-    setBusyId(instagramAccountId);
+    setBusyId(id);
     setError(
-      await requestDisconnect(instagramAccountId, t).catch(() =>
+      await requestDisconnect(id, t).catch(() =>
         t("Could not update connection.")
       )
     );
@@ -203,7 +207,7 @@ function InstagramAccounts({ accounts }: { accounts: ConnectedAccount[] }) {
               key={account.id}
               account={account}
               busy={busyId === account.id}
-              onDisconnect={() => disconnectInstagram(account.id)}
+              onDisconnect={() => disconnectInstagram(account)}
             />
           ))}
         </div>

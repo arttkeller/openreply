@@ -9,6 +9,7 @@ import {
 
 type ConnectMessage = {
   text: string;
+  buttons?: string[];
   fromId: string | null;
   createdAt: string | null;
 };
@@ -21,6 +22,7 @@ function fromConnectMessage(
   return {
     id,
     message: message.text,
+    buttons: message.buttons,
     created_time: message.createdAt ?? undefined,
     from: message.fromId
       ? { id: toProfessionalId(context, message.fromId) }

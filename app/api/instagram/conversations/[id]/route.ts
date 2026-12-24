@@ -10,6 +10,7 @@ import { createInstagramContext } from "@/lib/instagram/provider";
 export interface ThreadMessage {
   id: string;
   text: string;
+  buttons?: string[];
   fromMe: boolean;
   fromUsername: string | null;
   createdTime: string | null;
@@ -56,6 +57,7 @@ export async function GET(request: NextRequest, { params }: RouteProps) {
       .map((m) => ({
         id: m.id,
         text: m.message ?? "",
+        buttons: m.buttons ?? [],
         fromMe: m.from?.id === account.instagramId,
         fromUsername: m.from?.username ?? null,
         createdTime: m.created_time ?? null,

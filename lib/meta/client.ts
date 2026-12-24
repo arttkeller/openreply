@@ -519,8 +519,31 @@ export interface InstagramMessage {
   id: string;
   created_time?: string;
   message?: string;
+  buttons?: string[];
   from?: InstagramParticipant;
   to?: { data: InstagramParticipant[] };
+}
+
+type MetaMessage = InstagramMessage & {
+  attachments?: {
+    data?: {
+      generic_template?: { title?: string; cta?: { title?: string }[] };
+    }[];
+  };
+};
+
+/**
+ * Meta leaves `message` empty when it has buttons: the text and the button
+ * names come in the attachment.
+ */
+function readMessage({ attachments, ...message }: MetaMessage): InstagramMessage {
+  const template = attachments?.data?.find((a) => a.generic_template)
+    ?.generic_template;
+  return {
+    ...message,
+    message: message.message || template?.title,
+    buttons: template?.cta?.flatMap(({ title }) => title || []),
+  };
 }
 
 export interface InstagramConversation {
@@ -631,17 +654,25 @@ export async function getConversations(
     url.searchParams.set(
       "fields",
       details
-        ? "participants,updated_time,messages.limit(1){message,from,created_time}"
+        ? "participants,updated_time,messages.limit(1){message,from,created_time,attachments}"
         : "id,updated_time"
     );
     url.searchParams.set("limit", String(limit));
     if (after) url.searchParams.set("after", after);
-    return handleResponse<ConversationPage>(
+    const page = await handleResponse<ConversationPage>(
       await fetch(url.toString(), {
         headers: { Authorization: `Bearer ${accessToken}` },
         signal: AbortSignal.timeout(10_000),
       })
     );
+    return {
+      ...page,
+      data: page.data?.map((c) =>
+        c.messages?.data
+          ? { ...c, messages: { data: c.messages.data.map(readMessage) } }
+          : c
+      ),
+    };
   });
 }
 
@@ -654,14 +685,14 @@ export async function getConversationMessages(
   conversationId: string
 ): Promise<InstagramMessage[]> {
   const url = new URL(`${instagramGraphBase()}/${conversationId}`);
-  url.searchParams.set("fields", "messages{id,created_time,from,to,message}");
+  url.searchParams.set("fields", "messages{id,created_time,from,to,message,attachments}");
   url.searchParams.set("access_token", accessToken);
 
   const response = await fetch(url.toString());
-  const data = await handleResponse<{ messages?: { data: InstagramMessage[] } }>(
+  const data = await handleResponse<{ messages?: { data: MetaMessage[] } }>(
     response
   );
-  return data.messages?.data ?? [];
+  return (data.messages?.data ?? []).map(readMessage);
 }
 
 export async function getUserInfo(accessToken: string): Promise<InstagramUser> {

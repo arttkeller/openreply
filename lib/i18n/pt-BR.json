@@ -125,7 +125,7 @@
   "Details unavailable": "Detalhes indisponíveis",
   "Diagnostics": "Diagnóstico",
   "Disconnect": "Desconectar",
-  "Disconnect Instagram? Campaigns for this account will stop sending DMs.": "Desconectar o Instagram? As campanhas desta conta vão parar de enviar DMs.",
+  "Disconnect @{username}? OpenReply will permanently delete its campaigns ({campaigns}), message records ({records}), links, clicks and follower history.": "Desconectar @{username}? O OpenReply vai apagar para sempre as campanhas ({campaigns}), os registros de mensagens ({records}), os links, os cliques e o histórico de seguidores.",
   "Disconnect the accounts connected through Connect before removing the key.": "Desconecte as contas ligadas pelo Connect antes de remover a chave.",
   "Disconnecting...": "Desconectando...",
   "Dismiss demo notice": "Dispensar aviso de demonstração",

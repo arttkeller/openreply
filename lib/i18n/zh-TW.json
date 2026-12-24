@@ -125,7 +125,7 @@
   "Details unavailable": "無法取得詳細資料",
   "Diagnostics": "系統診斷",
   "Disconnect": "中斷連線",
-  "Disconnect Instagram? Campaigns for this account will stop sending DMs.": "確定要中斷 Instagram 連線嗎？此帳號的活動將停止傳送私訊。",
+  "Disconnect @{username}? OpenReply will permanently delete its campaigns ({campaigns}), message records ({records}), links, clicks and follower history.": "確定要中斷 @{username} 的連線嗎？OpenReply 將永久刪除此帳號的活動（{campaigns}）、訊息紀錄（{records}）、連結、點擊與粉絲歷史資料。",
   "Disconnect the accounts connected through Connect before removing the key.": "移除金鑰前，請先中斷透過 Connect 連接的帳號。",
   "Disconnecting...": "正在中斷連線…",
   "Dismiss demo notice": "關閉示範網站提示",
