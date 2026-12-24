@@ -67,6 +67,15 @@ afterEach(() => {
 });
 
 describe("Connect sends", () => {
+  it("tags a message only when asked, and does not reuse the key of the untagged one", async () => {
+    answers(ok({ messageId: "one" }), ok({ messageId: "two" }));
+    await settle(sendDirectMessage({ ...toPerson, message: "hi" }));
+    await settle(sendDirectMessage({ ...toPerson, message: "hi", tag: "HUMAN_AGENT" }));
+    expect(bodyOf(0)).not.toHaveProperty("tag");
+    expect(bodyOf(1)).toEqual({ ...bodyOf(0), tag: "HUMAN_AGENT" });
+    expect(keyOf(1)).not.toBe(keyOf(0));
+  });
+
   it.each([
     [
       "private reply",

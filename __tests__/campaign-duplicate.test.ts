@@ -30,6 +30,8 @@ const sourceCampaign = {
   keywords: ["LINK", "SHOP"],
   matchAnyWord: false,
   dmTriggerEnabled: true,
+  storyReplyEnabled: true,
+  storyMentionEnabled: true,
   dmMessage: "Here is the link {username}",
   openingDmEnabled: true,
   openingDmMessage: "Tap below for the link",

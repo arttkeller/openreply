@@ -8,7 +8,8 @@ import {
   openConnectLogin,
   withConnectManagement,
 } from "@/lib/connect/manage-connection";
-import { MetaApiError } from "@/lib/meta/client";
+import { getUserInfo } from "@/lib/instagram/provider";
+import { MetaApiError, TokenExpiredError } from "@/lib/meta/client";
 import { decryptToken, encryptToken } from "@/lib/meta/oauth";
 import { withConnectionLock } from "@/lib/zernio/lock-connection";
 import { ConnectionError, readBody } from "@/lib/zernio/route-handler";
@@ -27,22 +28,49 @@ export const GET = withConnectManagement(async ({ workspaceId }) => {
     });
   const accounts = await prisma.instagramAccount.findMany({
     where: { workspaceId, provider: "CONNECT" },
-    select: { id: true, username: true, connectAccountId: true },
+    select: {
+      id: true,
+      username: true,
+      instagramId: true,
+      connectAccountId: true,
+    },
   });
-  const { problem, statuses } = await readStatuses(decryptToken(saved.apiKey));
+  const apiKey = decryptToken(saved.apiKey);
+  const { problem, statuses } = await readStatuses(apiKey);
   return NextResponse.json({
     success: true,
     data: {
       configured: true,
       problem,
-      accounts: accounts.map(({ id, username, connectAccountId }) => ({
-        id,
-        username,
-        status: statuses.get(connectAccountId) ?? null,
-      })),
+      accounts: await Promise.all(
+        accounts.map(async ({ id, username, instagramId, connectAccountId }) => {
+          const lost =
+            !problem &&
+            connectAccountId !== null &&
+            (await lostAccess({
+              provider: "CONNECT",
+              apiKey,
+              accountId: connectAccountId,
+              instagramId,
+            }));
+          const status = statuses.get(connectAccountId) ?? null;
+          return { id, username, status: lost ? "REAUTH_REQUIRED" : status };
+        })
+      ),
     },
   });
 });
+
+// Connect only marks an account close to the end of its access, so a password
+// change does not show in its list. Instagram's answer to the profile tells.
+async function lostAccess(
+  context: Parameters<typeof getUserInfo>[0]["context"]
+): Promise<boolean> {
+  return getUserInfo({ context }).then(
+    () => false,
+    (error: unknown) => error instanceof TokenExpiredError
+  );
+}
 
 // The card still lists the accounts when Connect is down or refuses the key.
 async function readStatuses(apiKey: string) {

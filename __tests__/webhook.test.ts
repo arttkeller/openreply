@@ -421,6 +421,53 @@ describe("parseMessageEvents", () => {
     expect(parseMessageEvents(payload)).toHaveLength(0);
   });
 
+  it("marks a story reply, also when it is a sticker or a photo without text", () => {
+    const story = { id: "story_1", url: "https://cdn/story" };
+    const events = parseMessageEvents(
+      messagingPayload([
+        {
+          sender: { id: "user_999" },
+          message: { mid: "mid_a", text: "LINK", reply_to: { story } },
+        },
+        {
+          sender: { id: "user_999" },
+          message: { mid: "mid_b", attachments: [{ type: "image" }], reply_to: { story } },
+        },
+      ])
+    );
+
+    expect(events).toMatchObject([
+      { messageId: "mid_a", messageText: "LINK", story: "REPLY" },
+      { messageId: "mid_b", messageText: "", story: "REPLY" },
+    ]);
+  });
+
+  it("marks a story mention, which comes without text", () => {
+    const events = parseMessageEvents(
+      messagingPayload([
+        {
+          sender: { id: "user_999" },
+          message: { mid: "mid_a", attachments: [{ type: "story_mention" }] },
+        },
+      ])
+    );
+
+    expect(events).toMatchObject([{ messageText: "", story: "MENTION" }]);
+  });
+
+  it("does not take a reply to another message for a story reply", () => {
+    const [event] = parseMessageEvents(
+      messagingPayload([
+        {
+          sender: { id: "user_999" },
+          message: { mid: "mid_a", text: "LINK", reply_to: { mid: "mid_0" } },
+        },
+      ])
+    );
+
+    expect(event.story).toBeUndefined();
+  });
+
   it("should ignore messages the account sent to itself", () => {
     const payload = messagingPayload([
       {

@@ -47,6 +47,16 @@ export interface WebhookCommentEvent {
   originalMediaId?: string;
 }
 
+interface InboundMessage {
+  mid?: string;
+  text?: string;
+  is_echo?: boolean;
+  is_deleted?: boolean;
+  is_unsupported?: boolean;
+  attachments?: Array<{ type?: string }>;
+  reply_to?: { story?: { id?: string; url?: string } };
+}
+
 interface WebhookEntry {
   id: string;
   time: number;
@@ -76,23 +86,20 @@ interface WebhookEntry {
     recipient?: { id?: string };
     postback?: { mid?: string; title?: string; payload?: string };
     read?: { watermark?: number; seq?: number };
-    message?: {
-      mid?: string;
-      text?: string;
-      is_echo?: boolean;
-      is_deleted?: boolean;
-      is_unsupported?: boolean;
-      attachments?: Array<{ type?: string }>;
-      reply_to?: { story?: { id?: string; url?: string } };
-    };
+    message?: InboundMessage;
   }>;
 }
+
+/** What a message has to do with a story. Absent on a plain direct message. */
+export type StoryOrigin = "REPLY" | "MENTION";
 
 export interface WebhookMessageEvent {
   instagramAccountId: string;
   messageId: string;
+  /** Empty on a mention, and when someone answers a story with a photo. */
   messageText: string;
   senderId: string;
+  story?: StoryOrigin;
 }
 
 export interface WebhookPostbackEvent {
@@ -195,6 +202,31 @@ export function parsePostbackEvents(
   return events;
 }
 
+function getStoryOrigin({
+  attachments,
+  reply_to,
+}: Pick<InboundMessage, "attachments" | "reply_to">): StoryOrigin | undefined {
+  if (attachments?.some(({ type }) => type === "story_mention"))
+    return "MENTION";
+  return reply_to?.story ? "REPLY" : undefined;
+}
+
+/** Null when the message has nothing for a campaign to answer. */
+function readMessage(message: InboundMessage | undefined) {
+  if (
+    !message ||
+    message.is_echo ||
+    message.is_deleted ||
+    message.is_unsupported
+  )
+    return null;
+  const messageText = message.text?.trim() ?? "";
+  const story = getStoryOrigin(message);
+  return messageText || story
+    ? { messageId: message.mid, messageText, story }
+    : null;
+}
+
 /**
  * Parse inbound Instagram DMs out of a webhook payload. These drive the
  * keyword-triggered autoreply: a user messages the account, and a campaign
@@ -203,7 +235,8 @@ export function parsePostbackEvents(
  * Echoes (messages the account itself sent, including our own autoreplies),
  * deletions, and attachment-only messages with no text are dropped here so
  * the worker never sees them — an echo would otherwise let an autoreply
- * containing its own keyword trigger itself.
+ * containing its own keyword trigger itself. A story is a trigger by itself, so
+ * what comes from one passes without text.
  */
 export function parseMessageEvents(
   payload: WebhookPayload
@@ -214,26 +247,21 @@ export function parseMessageEvents(
 
   for (const entry of payload.entry ?? []) {
     for (const messaging of entry.messaging ?? []) {
-      const message = messaging.message;
-      if (!message) continue;
-      if (message.is_echo || message.is_deleted || message.is_unsupported) {
-        continue;
-      }
-
-      const text = message.text?.trim();
-      const messageId = message.mid;
+      const message = readMessage(messaging.message);
+      const messageId = message?.messageId;
       const senderId = messaging.sender?.id;
       const accountId = entry.id ?? messaging.recipient?.id;
 
-      if (!text || !messageId || !senderId || !accountId) continue;
+      if (!message || !messageId || !senderId || !accountId) continue;
       // Ignore anything the connected account sent to itself.
       if (senderId === accountId) continue;
 
       events.push({
         instagramAccountId: accountId,
         messageId,
-        messageText: text,
+        messageText: message.messageText,
         senderId,
+        story: message.story,
       });
     }
   }

@@ -234,6 +234,15 @@ describe("Connect webhook events", () => {
     expect(mention.attachments).toEqual([{ type: "story_mention" }]);
   });
 
+  it("tells the worker that a message answers or mentions a story", async () => {
+    await deliver(message({ storyReply: { storyId: "story-1", url: null } }));
+    expect(queueAdd.mock.calls[0][1]).toMatchObject({ messageText: "LINK", story: "REPLY" });
+    await deliver(message({ messageId: "mid-2" }));
+    expect(queueAdd.mock.calls[1][1].story).toBeUndefined();
+    await deliver(message({ messageId: "mid-3", type: "story_mention", text: null, storyMention: true }));
+    expect(queueAdd.mock.calls[2][1]).toMatchObject({ messageText: "", story: "MENTION" });
+  });
+
   it("asks Connect to deliver again when the event cannot be stored or queued", async () => {
     mockPrisma.webhookEvent.create.mockRejectedValueOnce(new Error("database down"));
     expect((await deliver(comment())).status).toBe(500);

@@ -12,34 +12,17 @@ import { useI18n } from "@/lib/i18n/provider";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import type { LoadedCampaign } from "@/components/campaign-builder";
 import CampaignPreview, { type PreviewTab } from "@/components/campaign-preview";
+import {
+  answersInDirect,
+  getTriggerScope,
+  wordsTitle,
+  type TriggerScope,
+} from "@/lib/campaigns/triggers";
+import type { StaticMessageKey } from "@/lib/i18n";
 
-interface Campaign {
-  id: string;
-  name: string;
-  postId: string | null;
-  postUrl: string | null;
-  pendingNextReel: boolean;
-  matchAnyPost: boolean;
-  keywords: string[];
-  matchAnyWord: boolean;
-  dmTriggerEnabled: boolean;
-  dmMessage: string;
-  openingDmEnabled: boolean;
-  openingDmMessage: string | null;
-  openingDmButtonLabel: string | null;
-  linkButtonLabel: string | null;
-  requireFollow: boolean;
-  followPromptMessage: string | null;
-  followPromptButtonLabel: string | null;
-  followUpEnabled: boolean;
-  followUpMessage: string | null;
-  followUpDelayMinutes: number | null;
-  publicReplyEnabled: boolean;
-  publicReplyMessage: string | null;
-  publicReplyMessages: string[];
-  isActive: boolean;
-  instagramAccountId: string;
+interface Campaign extends LoadedCampaign {
   instagramAccount: { username: string };
   trackedLinks?: {
     destinationUrl: string;
@@ -54,6 +37,21 @@ interface Campaign {
     ctr: number;
   };
 }
+
+/** What the summary says about each scope, and what stands in for the picture. */
+const SCOPE_TEXT: Record<
+  TriggerScope,
+  Record<"label" | "picture" | "anyWord", StaticMessageKey>
+> = {
+  any: { label: "Any post or reel", picture: "Any", anyWord: "Any comment" },
+  next: { label: "Your next reel", picture: "Any", anyWord: "Any comment" },
+  none: { label: "No post, only stories", picture: "Story", anyWord: "any word" },
+  specific: {
+    label: "A specific post or reel",
+    picture: "Post",
+    anyWord: "Any comment",
+  },
+};
 
 type Tab = "insights" | "preview";
 
@@ -153,13 +151,10 @@ export default function CampaignDetailPage() {
   const hasLink = Boolean(campaign.trackedLinks?.[0]?.destinationUrl);
   const hasSecondLink = Boolean(campaign.trackedLinks?.[1]?.destinationUrl);
 
-  const trigger = campaign.matchAnyPost
-    ? t("Any post or reel")
-    : campaign.pendingNextReel
-      ? t("Your next reel")
-      : t("A specific post or reel");
+  const scope = getTriggerScope(campaign);
+  const trigger = SCOPE_TEXT[scope];
   const matchText = campaign.matchAnyWord
-    ? t("Any comment")
+    ? t(trigger.anyWord)
     : campaign.keywords.join(", ") || t("No keywords");
 
   const metrics = [
@@ -205,14 +200,14 @@ export default function CampaignDetailPage() {
               />
             ) : (
               <div className="grid h-14 w-14 place-items-center rounded bg-surface-hover text-[10px] text-muted">
-                {campaign.matchAnyPost || campaign.pendingNextReel ? "Any" : t("Post")}
+                {t(trigger.picture)}
               </div>
             )}
-            <span className="text-sm text-foreground">{trigger}</span>
+            <span className="text-sm text-foreground">{t(trigger.label)}</span>
           </div>
         </Summary>
 
-        <Summary title={t("And this comment has")}>
+        <Summary title={t(wordsTitle(scope))}>
           <FieldBox>{matchText}</FieldBox>
           {campaign.dmTriggerEnabled && (
             <p className="text-xs text-muted">
@@ -220,6 +215,7 @@ export default function CampaignDetailPage() {
               {campaign.matchAnyWord ? t("anything") : t("these words")}.
             </p>
           )}
+          <StoryTriggers campaign={campaign} />
           {publicReplies.length > 0 && (
             <div className="space-y-1.5">
               <p className="text-xs text-muted">{t("Public reply under the post")}</p>
@@ -348,7 +344,7 @@ export default function CampaignDetailPage() {
             postThumb={postThumb}
             caption=""
             sampleComment={campaign.matchAnyWord ? t("nice!") : campaign.keywords[0] ?? "LINK"}
-            dmTriggerEnabled={campaign.dmTriggerEnabled}
+            dmTriggerEnabled={answersInDirect(campaign)}
             publicReplyEnabled={campaign.publicReplyEnabled}
             publicReplyMessage={publicReplies[0] ?? ""}
             openingDmEnabled={campaign.openingDmEnabled}
@@ -378,6 +374,26 @@ export default function CampaignDetailPage() {
         )}
       </div>
     </div>
+  );
+}
+
+function StoryTriggers({ campaign }: { campaign: Campaign }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {campaign.storyReplyEnabled && (
+        <p className="text-xs text-muted">
+          {campaign.matchAnyWord
+            ? t("Answers any reply to a story.")
+            : t("Answers a reply to a story with one of these words.")}
+        </p>
+      )}
+      {campaign.storyMentionEnabled && (
+        <p className="text-xs text-muted">
+          {t("Answers every mention in a story.")}
+        </p>
+      )}
+    </>
   );
 }
 

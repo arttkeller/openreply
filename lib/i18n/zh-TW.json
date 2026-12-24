@@ -504,5 +504,21 @@
   "In Stripe, open dashboard.stripe.com/webhooks, create an event destination and choose your account.": "在 Stripe 開啟 dashboard.stripe.com/webhooks，建立事件目的地並選擇你的帳戶。",
   "Continue, choose Webhook endpoint and paste the address for Stripe.": "繼續，選擇 Webhook 端點，並貼上接收 Stripe 通知的網址。",
   "After saving, click Reveal secret and copy the value to the field below.": "儲存後，點選「顯示密鑰」，並將內容複製到下方欄位。",
-  "The code starts with prod_. In Stripe, open dashboard.stripe.com/products and click the product to copy it.": "代碼以 prod_ 開頭。在 Stripe 開啟 dashboard.stripe.com/products，點選產品即可複製。"
+  "The code starts with prod_. In Stripe, open dashboard.stripe.com/products and click the product to copy it.": "代碼以 prod_ 開頭。在 Stripe 開啟 dashboard.stripe.com/products，點選產品即可複製。",
+  "no post, only stories": "不選貼文，只用限時動態",
+  "Or when it comes from a story": "或來自限時動態時",
+  "someone replies to your story": "有人回覆你的限時動態",
+  "Turn on a story trigger, or choose a post or reel.": "請開啟限時動態觸發條件，或選擇貼文或 Reels。",
+  "Answers any reply to a story.": "回覆限時動態的任何回應。",
+  "Answers a reply to a story with one of these words.": "當限時動態的回覆包含這些關鍵字時回覆。",
+  "No post, only stories": "不選貼文，只用限時動態",
+  "Story": "限時動態",
+  "And the reply has": "且回覆包含",
+  "someone mentions you in their story": "有人在限時動態中提及你",
+  "Every mention gets the message. It carries no text, so it needs no word.": "每次提及都會收到訊息。提及不含文字，因此不需要關鍵字。",
+  "Answers every mention in a story.": "回覆限時動態中的每次提及。",
+  "Reconnect": "重新連接",
+  "Reconnect @{username}": "重新連接 @{username}",
+  "Follows the words chosen below. With any word, a photo or a sticker counts too.": "依照下方選擇的關鍵字。選擇任何文字時，相片或貼圖也算。",
+  "Any": "任何"
 }

@@ -17,12 +17,17 @@ type Button =
   | { type: "url"; title: string; url: string }
   | { type: "postback"; title: string; payload: string };
 
+/** Lets a person answer up to 7 days after the last message, instead of 24
+ * hours. Meta forbids it on automatic messages, so only the inbox may use it. */
+type PersonTag = "HUMAN_AGENT";
+
 type OutgoingMessage = {
   recipientId?: string;
   commentId?: string;
   postId?: string;
   text: string;
   buttons?: Button[];
+  tag?: PersonTag;
 };
 
 function idempotencyKeyFor(
@@ -104,6 +109,7 @@ async function sendConnectMessage({
   commentId,
   text,
   buttons,
+  tag,
 }: OutgoingMessage & { context: ConnectContext }) {
   const path = "/messages";
   const body = {
@@ -117,6 +123,7 @@ async function sendConnectMessage({
           ),
         }
       : {}),
+    ...(tag ? { tag } : {}),
   };
   const messageId = await sendThroughConnect({
     request: {
@@ -309,11 +316,14 @@ export async function sendDirectMessage({
   instagramAccountId,
   userId,
   message,
+  tag,
 }: {
   context: InstagramContext;
   instagramAccountId: string;
   userId: string;
   message: string;
+  /** Only Connect sends it: the permission belongs to its Meta app. */
+  tag?: PersonTag;
 }) {
   if (context.provider === "META")
     return meta.sendDirectMessage(
@@ -322,7 +332,7 @@ export async function sendDirectMessage({
       userId,
       message
     );
-  return sendMessage({ context, recipientId: userId, text: message });
+  return sendMessage({ context, recipientId: userId, text: message, tag });
 }
 
 export async function sendDirectMessageWithLinkButton({

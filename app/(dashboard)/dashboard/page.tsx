@@ -191,7 +191,7 @@ export default function DashboardPage() {
                     {log.instagramAccount
                       ? `@${log.instagramAccount.username} · `
                       : ""}
-                    {log.commentText}
+                    {log.commentText || t("(no text)")}
                   </p>
                 </div>
                 <StatusBadge status={log.status} />

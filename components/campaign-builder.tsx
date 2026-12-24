@@ -18,17 +18,24 @@ import { useRouter } from "next/navigation";
 import AccountSelect, { type AccountOption } from "@/components/account-select";
 import PostPicker from "@/components/post-picker";
 import CampaignPreview, { type PreviewTab } from "@/components/campaign-preview";
+import {
+  answersInDirect,
+  findTriggerProblem,
+  getTriggerScope,
+  wordsTitle,
+  type TriggerScope,
+} from "@/lib/campaigns/triggers";
 import { readCache, writeCache } from "@/lib/client-cache";
+import type { StaticMessageKey } from "@/lib/i18n";
 import {
   IMPORT_QUEUE_KEY,
   IMPORT_ACCOUNT_KEY,
   type ImportRow,
 } from "@/lib/import-queue";
 
-type TriggerScope = "specific" | "any" | "next";
 type MatchMode = "specific" | "any";
 
-interface LoadedCampaign {
+export interface LoadedCampaign {
   id: string;
   name: string;
   postId: string | null;
@@ -38,6 +45,8 @@ interface LoadedCampaign {
   keywords: string[];
   matchAnyWord: boolean;
   dmTriggerEnabled: boolean;
+  storyReplyEnabled: boolean;
+  storyMentionEnabled: boolean;
   dmMessage: string;
   openingDmEnabled: boolean;
   openingDmMessage: string | null;
@@ -109,13 +118,18 @@ function Radio({
 function Toggle({
   on,
   onToggle,
+  label,
 }: {
   on: boolean;
   onToggle: () => void;
+  label?: string;
 }) {
   return (
     <button
       type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
       onClick={onToggle}
       className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
         on ? "bg-accent" : "bg-zinc-300"
@@ -129,6 +143,41 @@ function Toggle({
     </button>
   );
 }
+
+function TriggerToggle({
+  label,
+  hint,
+  on,
+  onToggle,
+}: {
+  label: string;
+  hint: string;
+  on: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <>
+      <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5">
+        <span className="text-sm text-foreground">{label}</span>
+        <Toggle on={on} onToggle={onToggle} label={label} />
+      </div>
+      {on && <p className="text-xs text-muted">{hint}</p>}
+    </>
+  );
+}
+
+const DM_HINT: Record<MatchMode, StaticMessageKey> = {
+  any: "Every DM to this account gets the reply below — use with care.",
+  specific:
+    "A DM containing any of these words gets the same reply, no comment needed.",
+};
+
+/**
+ * Whether something only a comment gets is on. Without a post no comment starts
+ * the campaign, so it is off, and the choice comes back with the post.
+ */
+const isOnForComments = (scope: TriggerScope, chosen: boolean) =>
+  scope !== "none" && chosen;
 
 export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderProps) {
   const { t } = useI18n();
@@ -160,11 +209,16 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
   const [matchMode, setMatchMode] = useState<MatchMode>("specific");
   const [keywordText, setKeywordText] = useState("");
   const [dmTriggerEnabled, setDmTriggerEnabled] = useState(false);
+  const [storyReplyEnabled, setStoryReplyEnabled] = useState(false);
+  const [storyMentionEnabled, setStoryMentionEnabled] = useState(false);
+  const triggers = { dmTriggerEnabled, storyReplyEnabled, storyMentionEnabled };
 
-  const [publicReplyEnabled, setPublicReplyEnabled] = useState(false);
+  const [publicReplyChosen, setPublicReplyEnabled] = useState(false);
+  const publicReplyEnabled = isOnForComments(triggerScope, publicReplyChosen);
   const [publicReplyMessages, setPublicReplyMessages] = useState<string[]>([""]);
 
-  const [openingDmEnabled, setOpeningDmEnabled] = useState(false);
+  const [openingDmChosen, setOpeningDmEnabled] = useState(false);
+  const openingDmEnabled = isOnForComments(triggerScope, openingDmChosen);
   const [openingDmMessage, setOpeningDmMessage] = useState("");
   const [openingDmButtonLabel, setOpeningDmButtonLabel] = useState("");
 
@@ -253,14 +307,14 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
         if (!c) return setNotFound(true);
         setName(c.name);
         setSelectedAccountId(c.instagramAccountId);
-        setTriggerScope(
-          c.matchAnyPost ? "any" : c.pendingNextReel ? "next" : "specific"
-        );
+        setTriggerScope(getTriggerScope(c));
         setPostId(c.postId);
         setPostUrl(c.postUrl);
         setMatchMode(c.matchAnyWord ? "any" : "specific");
         setKeywordText(c.keywords.join(", "));
         setDmTriggerEnabled(c.dmTriggerEnabled ?? false);
+        setStoryReplyEnabled(c.storyReplyEnabled);
+        setStoryMentionEnabled(c.storyMentionEnabled);
         setPublicReplyEnabled(c.publicReplyEnabled);
         setPublicReplyMessages(
           c.publicReplyMessages?.length
@@ -331,6 +385,9 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
     setPostCaption("");
     setMatchMode("specific");
     setKeywordText((row.keywords ?? []).join(", "));
+    // The file has no story triggers, so one turned on for a row ends with it.
+    setStoryReplyEnabled(false);
+    setStoryMentionEnabled(false);
     setDmMessage(row.dmMessage ?? "");
     setPublicReplyEnabled(Boolean(row.publicReply));
     setPublicReplyMessages(row.publicReply ? [row.publicReply] : [""]);
@@ -389,10 +446,13 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
     setError(null);
 
     if (!selectedAccountId) return setError(t("Connect an Instagram account first."));
-    if (triggerScope === "specific" && !postId)
-      return setError(t("Pick a post or reel to trigger the campaign."));
-    if (matchMode === "specific" && keywords.length === 0)
-      return setError(t("Add at least one keyword, or switch to any word."));
+    const problem = findTriggerProblem({
+      triggerScope,
+      postId,
+      triggers,
+      hasWords: matchMode === "any" || keywords.length > 0,
+    });
+    if (problem) return setError(t(problem));
     if (!dmMessage.trim()) return setError(t("Add the DM with the link."));
     if (openingDmEnabled && (!openingDmMessage.trim() || !openingDmButtonLabel.trim()))
       return setError(t("Your opening DM needs a message and a button label."));
@@ -408,7 +468,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
       pendingNextReel: triggerScope === "next",
       matchAnyWord: matchMode === "any",
       keywords: matchMode === "any" ? [] : keywords,
-      dmTriggerEnabled,
+      ...triggers,
       dmMessage,
       openingDmEnabled,
       openingDmMessage: openingDmEnabled ? openingDmMessage : null,
@@ -697,9 +757,30 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
           >
             {t("next post or reel")}
           </Radio>
+          <Radio
+            checked={triggerScope === "none"}
+            onSelect={() => setTriggerScope("none")}
+          >
+            {t("no post, only stories")}
+          </Radio>
         </Section>
 
-        <Section title={t("And this comment has")}>
+        <Section title={t("Or when it comes from a story")}>
+          <TriggerToggle
+            label={t("someone replies to your story")}
+            hint={t("Follows the words chosen below. With any word, a photo or a sticker counts too.")}
+            on={storyReplyEnabled}
+            onToggle={() => setStoryReplyEnabled(!storyReplyEnabled)}
+          />
+          <TriggerToggle
+            label={t("someone mentions you in their story")}
+            hint={t("Every mention gets the message. It carries no text, so it needs no word.")}
+            on={storyMentionEnabled}
+            onToggle={() => setStoryMentionEnabled(!storyMentionEnabled)}
+          />
+        </Section>
+
+        <Section title={t(wordsTitle(triggerScope))}>
           <Radio
             checked={matchMode === "specific"}
             onSelect={() => setMatchMode("specific")}
@@ -723,24 +804,18 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
           >
             {t("any word")}
           </Radio>
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5">
-            <span className="text-sm text-foreground">
-              {t("also reply when someone DMs")}{" "}
-              {matchMode === "any" ? t("anything") : t("these words")}
-            </span>
-            <Toggle
-              on={dmTriggerEnabled}
-              onToggle={() => setDmTriggerEnabled(!dmTriggerEnabled)}
-            />
-          </div>
-          {dmTriggerEnabled && (
-            <p className="text-xs text-muted">
-              {matchMode === "any"
-                ? t("Every DM to this account gets the reply below — use with care.")
-                : t("A DM containing any of these words gets the same reply, no comment needed.")}
-            </p>
-          )}
-          <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2.5">
+          <TriggerToggle
+            label={`${t("also reply when someone DMs")} ${
+              matchMode === "any" ? t("anything") : t("these words")
+            }`}
+            hint={t(DM_HINT[matchMode])}
+            on={dmTriggerEnabled}
+            onToggle={() => setDmTriggerEnabled(!dmTriggerEnabled)}
+          />
+          <div
+            hidden={triggerScope === "none"}
+            className="flex items-center justify-between rounded-lg border border-border px-3 py-2.5"
+          >
             <span className="text-sm text-foreground">
               {t("reply to their comments under the post")}
             </span>
@@ -799,7 +874,10 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
         </Section>
 
         <Section title={t("They will get")}>
-          <div className="rounded-lg border border-border p-3">
+          <div
+            hidden={triggerScope === "none"}
+            className="rounded-lg border border-border p-3"
+          >
             <div className="flex items-center justify-between">
               <span className="text-sm text-foreground">{t("an opening DM")}</span>
               <Toggle
@@ -991,7 +1069,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
             postThumb={postThumb}
             caption={postCaption}
             sampleComment={keywords[0] ?? ""}
-            dmTriggerEnabled={dmTriggerEnabled}
+            dmTriggerEnabled={answersInDirect(triggers)}
             publicReplyEnabled={publicReplyEnabled}
             publicReplyMessage={publicReplyMessages.find((m) => m.trim()) ?? ""}
             openingDmEnabled={openingDmEnabled}

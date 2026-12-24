@@ -156,8 +156,19 @@ function SavedConnection({
             className="flex items-center justify-between gap-3 border-b border-border py-2 text-sm last:border-0"
           >
             <span className="font-medium">@{account.username}</span>
-            <span className="text-xs text-muted">
+            <span className="flex flex-wrap items-center justify-end gap-3 text-xs text-muted">
               {t(STATUS[account.status ?? ""] ?? "Status not available")}
+              {account.status === "REAUTH_REQUIRED" && (
+                <a
+                  href="/api/instagram/connect"
+                  aria-label={t("Reconnect @{username}", {
+                    username: account.username,
+                  })}
+                  className={PRIMARY}
+                >
+                  {t("Reconnect")}
+                </a>
+              )}
             </span>
           </li>
         ))}

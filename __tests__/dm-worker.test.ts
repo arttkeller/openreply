@@ -769,6 +769,57 @@ describe("DM Worker — Full Pipeline", () => {
     expect(mockReserveWorkspaceDMSend).not.toHaveBeenCalled();
   });
 
+  it("should not deliver a read fallback when a story or direct message was already answered", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([]);
+    mockPrisma.automation.findFirst.mockResolvedValue({
+      ...mockAutomation,
+      trackedLinks: [],
+    });
+    mockPrisma.dmLog.findFirst.mockResolvedValue({ id: "answered_story" });
+
+    await getProcessor()(
+      createMockPostbackJob({
+        instagramAccountId: "ig_456",
+        userId: "commenter_999",
+        payload: "reveal:auto_789",
+        fallback: true,
+      })
+    );
+
+    expect(mockPrisma.dmLog.findFirst).toHaveBeenCalledWith({
+      where: {
+        automationId: "auto_789",
+        commenterId: "commenter_999",
+        status: "SENT",
+        commentId: { startsWith: "dm:" },
+      },
+      select: { id: true },
+    });
+    expect(mockSendDirectMessage).not.toHaveBeenCalled();
+  });
+
+  it("should still deliver a follow-gated read fallback after answering a message, which may have been only the prompt", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([]);
+    mockPrisma.automation.findFirst.mockResolvedValue({
+      ...mockAutomation,
+      requireFollow: true,
+      trackedLinks: [],
+    });
+    mockPrisma.dmLog.findFirst.mockResolvedValue({ id: "prompt", commenterName: null });
+    mockGetUserFollowStatus.mockResolvedValue(true);
+
+    await getProcessor()(
+      createMockPostbackJob({
+        instagramAccountId: "ig_456",
+        userId: "commenter_999",
+        payload: "reveal:auto_789",
+        fallback: true,
+      })
+    );
+
+    expect(mockSendDirectMessage).toHaveBeenCalledTimes(1);
+  });
+
   it("should not let a read fallback bypass the follow gate", async () => {
     mockPrisma.automation.findMany.mockResolvedValue([]);
     mockPrisma.automation.findFirst.mockResolvedValue({
@@ -1028,7 +1079,7 @@ describe("DM Worker — DM keyword trigger", () => {
     expect(mockPrisma.automation.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          dmTriggerEnabled: true,
+          OR: [{ dmTriggerEnabled: true }],
           isActive: true,
         }),
       })
@@ -1041,6 +1092,59 @@ describe("DM Worker — DM keyword trigger", () => {
     );
     // Never a private reply — there is no comment to reply to.
     expect(mockSendPrivateReply).not.toHaveBeenCalled();
+  });
+
+  // A story reply already reached the Direct campaigns before it had a trigger
+  // of its own, and that stays.
+  it("offers a story reply to the Direct and to the story campaigns", async () => {
+    await getProcessor()(createMockMessageJob({ story: "REPLY" }));
+
+    expect(mockPrisma.automation.findMany.mock.calls[0][0].where.OR).toEqual([
+      { dmTriggerEnabled: true },
+      { storyReplyEnabled: true },
+    ]);
+    // One campaign with both triggers on still answers once.
+    expect(mockSendDirectMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers a story reply without text only to the story campaigns", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([
+      { ...dmTriggerAutomation, storyReplyEnabled: true, matchAnyWord: true },
+    ]);
+    await getProcessor()(createMockMessageJob({ story: "REPLY", messageText: "" }));
+
+    expect(mockPrisma.automation.findMany.mock.calls[0][0].where.OR).toEqual([
+      { storyReplyEnabled: true },
+    ]);
+    expect(mockSendDirectMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers a story mention without looking for a word", async () => {
+    mockMatchKeywords.mockReturnValue({ matched: false, matchedKeyword: null });
+    mockPrisma.automation.findMany.mockResolvedValue([
+      { ...dmTriggerAutomation, dmTriggerEnabled: false, storyMentionEnabled: true },
+    ]);
+    await getProcessor()(createMockMessageJob({ story: "MENTION", messageText: "" }));
+
+    expect(mockPrisma.automation.findMany.mock.calls[0][0].where.OR).toEqual([
+      { storyMentionEnabled: true },
+    ]);
+    expect(mockSendDirectMessage).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.dmLog.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ commentText: "", matchedKeyword: null, status: "SENT" }),
+      })
+    );
+  });
+
+  it("still asks a story reply for the word when the campaign also answers mentions", async () => {
+    mockMatchKeywords.mockReturnValue({ matched: false, matchedKeyword: null });
+    mockPrisma.automation.findMany.mockResolvedValue([
+      { ...dmTriggerAutomation, storyReplyEnabled: true, storyMentionEnabled: true },
+    ]);
+    await getProcessor()(createMockMessageJob({ story: "REPLY", messageText: "nice" }));
+
+    expect(mockSendDirectMessage).not.toHaveBeenCalled();
   });
 
   it("should not reply when the DM text matches no keyword", async () => {
@@ -1327,6 +1431,33 @@ describe("Connect worker routing", () => {
     });
     expect(mockGetUserFollowStatus).not.toHaveBeenCalled();
     expect(mockSendPrivateReplyWithButton).not.toHaveBeenCalled();
+  });
+
+  // The 7-day tag is for people. Meta forbids it on automatic messages.
+  it("never tags an automatic message, not even after Meta says the 24 hours are over", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([
+      { ...connectAutomation, dmTriggerEnabled: true, requireFollow: false },
+    ]);
+    fetchMock.mockImplementation(async () =>
+      Response.json(
+        { error: { code: "meta_10", message: "Outside of allowed window" } },
+        { status: 422 }
+      )
+    );
+    const job = {
+      name: "process-message",
+      data: {
+        instagramAccountId: "ig_456",
+        messageId: "mid_abc",
+        messageText: "LINK",
+        senderId: "commenter_999",
+      },
+      id: "message_job_001",
+      attemptsMade: 0,
+    };
+    await expect(getProcessor()(job)).rejects.toThrow("Outside of allowed window");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][1].body).not.toContain("tag");
   });
 
   it("records an unclear keyword reply as unconfirmed, so a retry of the job skips it", async () => {

@@ -144,18 +144,25 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const accessToken = await createInstagramContext(account);
-    const result = await sendDirectMessage({
-      context: accessToken,
+    const context = await createInstagramContext(account);
+    const reply = {
+      context,
       instagramAccountId: account.instagramId,
       userId: body.recipientId,
       message: text,
+    };
+    const result = await sendDirectMessage(reply).catch((error: unknown) => {
+      // Code 10 is Meta refusing a message more than 24 hours after the last one
+      // from the person. A person wrote this reply, so it may go up to 7 days.
+      const windowClosed = error instanceof MetaApiError && error.code === 10;
+      if (context.provider !== "CONNECT" || !windowClosed) throw error;
+      return sendDirectMessage({ ...reply, tag: "HUMAN_AGENT" });
     });
     return NextResponse.json({ success: true, data: result });
   } catch (err) {
     console.error("[Conversations] Send error:", err);
-    // Surface Meta's own message — the common case is the 24-hour messaging
-    // window having closed, which the user needs to see explicitly.
+    // Surface Meta's own message — the common case is the messaging window
+    // having closed, which the user needs to see explicitly.
     const unconfirmed = isDeliveryUnconfirmed(err);
     const message =
       unconfirmed || err instanceof MetaApiError

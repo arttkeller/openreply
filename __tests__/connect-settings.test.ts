@@ -25,6 +25,7 @@ const connect = {
   status: "ACTIVE",
   keys: {} as Record<string, "ok" | "stranger" | "revoked" | "no-scope">,
   failAccountsFor: "",
+  profileError: null as null | [number, string],
   down: false,
   logins: [] as { key: string; body: Record<string, unknown> }[],
   left: [] as string[],
@@ -41,6 +42,14 @@ const accountsOf = (key: string) =>
     ? [{ accountId: "app-scoped", professionalId: "ig", username: "shop", name: null, status: connect.status, tokenExpiresAt: null, grantedScopes: [] }]
     : [];
 
+const profileOf = () =>
+  connect.profileError ? answer(...connect.profileError) : Response.json({ username: "shop" });
+const login = (key: string, init: RequestInit) => {
+  connect.logins.push({ key, body: JSON.parse(String(init.body)) });
+  if (connect.keys[key] === "ok") connect.owner = key;
+  return Response.json({ authorizeUrl: "https://www.instagram.com/oauth/authorize?x=1" });
+};
+
 const fetchMock = vi.fn(async (input: URL, init: RequestInit) => {
   if (connect.down) throw new Error("network");
   const key = new Headers(init.headers).get("authorization")!.replace("Bearer ", "");
@@ -48,12 +57,9 @@ const fetchMock = vi.fn(async (input: URL, init: RequestInit) => {
   if (kind === "revoked") return answer(401, "invalid_api_key");
   if (kind === "no-scope") return answer(403, "scope_missing");
   if (init.method === "DELETE") return leave(input);
-  if (input.pathname.endsWith("/connect")) {
-    connect.logins.push({ key, body: JSON.parse(String(init.body)) });
-    if (kind === "ok") connect.owner = key;
-    return Response.json({ authorizeUrl: "https://www.instagram.com/oauth/authorize?x=1" });
-  }
+  if (input.pathname.endsWith("/connect")) return login(key, init);
   if (connect.failAccountsFor === key) return answer(503, "unavailable");
+  if (input.pathname.endsWith("/profile")) return profileOf();
   return Response.json({ data: accountsOf(key) });
 });
 
@@ -74,7 +80,7 @@ beforeEach(() => {
   vi.stubEnv("NEXTAUTH_URL", "https://open.example");
   vi.stubGlobal("fetch", fetchMock);
   Object.assign(connect, {
-    owner: "old-key-123", status: "ACTIVE", failAccountsFor: "", down: false, logins: [], left: [],
+    owner: "old-key-123", status: "ACTIVE", failAccountsFor: "", profileError: null, down: false, logins: [], left: [],
     keys: { "old-key-123": "ok", "new-key-123": "ok", "stranger-key": "stranger", "limited-key": "no-scope" },
   });
   fetchMock.mockClear();
@@ -182,6 +188,20 @@ describe("the Connect card", () => {
     });
     expect(text).not.toContain("old-key-123");
     expect(text).not.toContain("events-secret");
+  });
+
+  // After a password change the list still says ACTIVE until the access is about
+  // to expire. Only the profile tells.
+  it.each([
+    ["Instagram refuses the access", [422, "meta_190"], "REAUTH_REQUIRED"],
+    ["Connect already asks for a new login", [409, "instagram_reauth_required"], "REAUTH_REQUIRED"],
+    ["the profile is only unavailable", [503, "unavailable"], "ACTIVE"],
+    ["the profile answers", null, "ACTIVE"],
+  ] as const)("asks to reconnect by what the profile says, when %s", async (_name, profileError, status) => {
+    connect.profileError = profileError as typeof connect.profileError;
+    expect((await (await send(GET, "GET")).json()).data).toEqual({
+      configured: true, problem: null, accounts: [{ id: "local", username: "shop", status }],
+    });
   });
 
   it("keeps showing the accounts when Connect is down or refuses the key", async () => {

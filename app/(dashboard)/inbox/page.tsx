@@ -6,8 +6,8 @@
  * Instagram DM conversations for the selected account, with live message
  * history and a reply composer. Messages are read from the Conversations API
  * (Meta only exposes the 20 most recent per thread) and refreshed by polling.
- * Sending is subject to Instagram's 24-hour messaging window — Meta's error is
- * surfaced verbatim when it applies.
+ * Sending is subject to Instagram's messaging window: 7 days through Connect, 24
+ * hours otherwise. Meta's error is surfaced verbatim when it applies.
  */
 
 import type { Locale } from "@/lib/i18n";

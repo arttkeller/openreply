@@ -6,6 +6,7 @@
 
 import { Queue } from "bullmq";
 import Redis from "ioredis";
+import type { StoryOrigin } from "@/lib/meta/webhook";
 
 let connection: Redis | null = null;
 
@@ -68,13 +69,15 @@ export interface ProcessFollowUpJob {
 }
 
 // An inbound DM from a user. Campaigns with `dmTriggerEnabled` whose keywords
-// match the text reply to the sender.
+// match the text reply to the sender, and so do the ones listening to the story
+// the message came from.
 export interface ProcessMessageJob {
   accountConnectionId?: string;
   instagramAccountId: string;
   messageId: string;
   messageText: string;
   senderId: string;
+  story?: StoryOrigin;
 }
 
 export type DmQueueJob =

@@ -898,6 +898,33 @@ async function sendFollowRecheckAck({
   }
 }
 
+/** Whether a read fallback has nothing left to deliver to this person. */
+async function wasAlreadyAnswered(
+  { id: automationId, requireFollow }: { id: string; requireFollow: boolean },
+  userId: string
+): Promise<boolean> {
+  const reveal = await prisma.dmLog.findUnique({
+    where: {
+      automationId_commentId: { automationId, commentId: `reveal:${userId}` },
+    },
+  });
+  if (reveal?.status === "SENT" || reveal?.dmDeliveryUnconfirmed) return true;
+  // The person may have written, or answered a story, instead of tapping, and got
+  // the link at once. With a follow gate that answer may have been only the prompt,
+  // and the log does not tell them apart, so a second link beats none.
+  if (requireFollow) return false;
+  const answer = await prisma.dmLog.findFirst({
+    where: {
+      automationId,
+      commenterId: userId,
+      status: "SENT",
+      commentId: { startsWith: "dm:" },
+    },
+    select: { id: true },
+  });
+  return answer !== null;
+}
+
 /**
  * Deliver the reveal message after a user taps an opening DM's button.
  * The postback payload is `reveal:<automationId>`; the sender is the user's
@@ -934,21 +961,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
   // instead of only firing once per person.
   const dedupeId = `reveal:${userId}`;
 
-  if (fallback) {
-    const existingReveal = await prisma.dmLog.findUnique({
-      where: {
-        automationId_commentId: {
-          automationId: automation.id,
-          commentId: dedupeId,
-        },
-      },
-    });
-    if (
-      existingReveal?.status === "SENT" ||
-      existingReveal?.dmDeliveryUnconfirmed
-    )
-      return;
-  }
+  if (fallback && (await wasAlreadyAnswered(automation, userId))) return;
 
   // Personalize {username} from the opening DM log for this user, if present.
   const openingLog = await prisma.dmLog.findFirst({
@@ -1291,6 +1304,34 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
   }
 }
 
+/** The campaigns that may answer a message, by where it came from. */
+function messageTriggers({ messageText, story }: ProcessMessageJob) {
+  return [
+    // Direct campaigns answer words, so a photo sent to a story is not theirs,
+    // not even when they match any word.
+    ...(messageText ? [{ dmTriggerEnabled: true }] : []),
+    ...(story === "REPLY" ? [{ storyReplyEnabled: true }] : []),
+    ...(story === "MENTION" ? [{ storyMentionEnabled: true }] : []),
+  ];
+}
+
+function matchMessage(
+  campaign: {
+    keywords: string[];
+    matchAnyWord: boolean;
+    storyMentionEnabled: boolean;
+    wholeWordMatch: boolean;
+  },
+  { messageText, story }: ProcessMessageJob
+) {
+  const needsNoWord =
+    campaign.matchAnyWord ||
+    (story === "MENTION" && campaign.storyMentionEnabled);
+  return needsNoWord
+    ? { matched: true, matchedKeyword: null }
+    : matchKeywords(messageText, campaign.keywords, campaign.wholeWordMatch);
+}
+
 /**
  * Reply to an inbound DM whose text matches a campaign's keywords.
  *
@@ -1305,7 +1346,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
   const automations = await prisma.automation.findMany({
     where: {
       ...connectionScope(job.data),
-      dmTriggerEnabled: true,
+      OR: messageTriggers(job.data),
       isActive: true,
       instagramAccount: { instagramId: instagramAccountId },
     },
@@ -1323,14 +1364,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
   const dedupeId = `dm:${messageId}`;
 
   for (const automation of automations) {
-    const matchResult = automation.matchAnyWord
-      ? { matched: true, matchedKeyword: null }
-      : matchKeywords(
-          messageText,
-          automation.keywords,
-          automation.wholeWordMatch
-        );
-
+    const matchResult = matchMessage(automation, job.data);
     if (!matchResult.matched) continue;
 
     const existingLog = await prisma.dmLog.findUnique({

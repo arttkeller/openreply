@@ -242,6 +242,25 @@ describe("Connect comments", () => {
   });
 });
 
+it.each([
+  ["lost access, so the diagnostics show it", 422, "meta_190", "TOKEN_REFRESH", "ERROR"],
+  ["an outage, which is not a lost access", 503, "unavailable", "SYSTEM", "WARNING"],
+])("the daily run records %s", async (_name, status, code, source, level) => {
+  vi.stubEnv("CRON_SECRET", "cron");
+  mockPrisma.instagramAccount.findMany.mockResolvedValue([account]);
+  mockPrisma.connectConnection.findUnique.mockResolvedValue({ apiKey: "secret" });
+  mockPrisma.operationalEvent.create.mockResolvedValue({});
+  refuse(status, code);
+  await snapshotFollowers(
+    new NextRequest("http://localhost/api/cron/snapshot-followers", { headers: { authorization: "Bearer cron" } })
+  );
+  expect(mockPrisma.operationalEvent.create).toHaveBeenCalledTimes(1);
+  const { data } = mockPrisma.operationalEvent.create.mock.calls[0][0];
+  expect(data).toMatchObject({ source, level, workspaceId: "workspace", payload: { username: "shop" } });
+  // Connect also answers this way when the saved key was revoked.
+  if (level === "ERROR") expect(data.message).toMatch(/@shop.*reconnect it.*Connect key/);
+});
+
 it("records the daily follower total of a Connect account", async () => {
   vi.stubEnv("CRON_SECRET", "cron");
   mockPrisma.instagramAccount.findMany.mockResolvedValue([account]);

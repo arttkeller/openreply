@@ -24,6 +24,12 @@ import {
 // immediately), so never cache it at the route or CDN layer.
 export const dynamic = "force-dynamic";
 
+const hasPostTrigger = (d: {
+  matchAnyPost: boolean;
+  pendingNextReel: boolean;
+  postId?: string | null;
+}) => d.matchAnyPost || d.pendingNextReel || Boolean(d.postId);
+
 const createAutomationSchema = z
   .object({
     name: z.string().min(1).max(100),
@@ -36,6 +42,8 @@ const createAutomationSchema = z
     keywords: z.array(z.string().min(1).max(50)).max(10).optional().default([]),
     matchAnyWord: z.boolean().optional().default(false),
     dmTriggerEnabled: z.boolean().optional().default(false),
+    storyReplyEnabled: z.boolean().optional().default(false),
+    storyMentionEnabled: z.boolean().optional().default(false),
     dmMessage: z.string().min(1).max(1000),
     openingDmEnabled: z.boolean().optional().default(false),
     openingDmMessage: z.string().max(1000).optional().nullable(),
@@ -70,16 +78,24 @@ const createAutomationSchema = z
     isActive: z.boolean().optional().default(true),
     wholeWordMatch: z.boolean().optional().default(true),
   })
-  // A campaign must target a specific post, any post, or the next reel.
+  // A campaign must target a specific post, any post, the next reel, or a story.
   .refine(
-    (d) => d.matchAnyPost || d.pendingNextReel || Boolean(d.postId),
+    (d) =>
+      hasPostTrigger(d) || d.storyReplyEnabled || d.storyMentionEnabled,
     { message: "Choose which post(s) trigger the campaign", path: ["postId"] }
   )
-  // And it must match either specific words or any word.
-  .refine((d) => d.matchAnyWord || d.keywords.length >= 1, {
-    message: "Add at least one keyword, or match any word",
-    path: ["keywords"],
-  })
+  // And it must match either specific words or any word, unless it only answers
+  // story mentions, which carry no text.
+  .refine(
+    (d) =>
+      d.matchAnyWord ||
+      d.keywords.length >= 1 ||
+      !(hasPostTrigger(d) || d.dmTriggerEnabled || d.storyReplyEnabled),
+    {
+      message: "Add at least one keyword, or match any word",
+      path: ["keywords"],
+    }
+  )
   // An opening DM needs both a message and a button label.
   .refine(
     (d) =>
@@ -99,6 +115,8 @@ const updateAutomationSchema = z.object({
   keywords: z.array(z.string().min(1).max(50)).max(10).optional(),
   matchAnyWord: z.boolean().optional(),
   dmTriggerEnabled: z.boolean().optional(),
+  storyReplyEnabled: z.boolean().optional(),
+  storyMentionEnabled: z.boolean().optional(),
   dmMessage: z.string().min(1).max(1000).optional(),
   openingDmEnabled: z.boolean().optional(),
   openingDmMessage: z.string().max(1000).optional().nullable(),
@@ -383,6 +401,8 @@ export async function POST(request: NextRequest) {
       keywords: matchAnyWord ? [] : parsed.data.keywords,
       matchAnyWord,
       dmTriggerEnabled: parsed.data.dmTriggerEnabled,
+      storyReplyEnabled: parsed.data.storyReplyEnabled,
+      storyMentionEnabled: parsed.data.storyMentionEnabled,
       dmMessage: parsed.data.dmMessage,
       openingDmEnabled,
       openingDmMessage: openingDmEnabled
