@@ -141,17 +141,17 @@ describe("Connect metrics", () => {
 
   it("asks for the Reels set only when views are wanted, and leaves missing metrics out", async () => {
     reply(metrics);
-    expect(await getMediaInsights({ context, mediaId: "m", metrics: ["views", "reach", "saved", "shares"] }))
+    expect(await getMediaInsights({ context, media: { id: "m", media_type: "VIDEO" }, metrics: ["views", "reach", "saved", "shares"] }))
       .toEqual({ views: 30, reach: 9, saved: 0 });
     expect(urlOf().searchParams.get("kind")).toBe("reels");
     reply(metrics);
-    expect(await getMediaInsights({ context, mediaId: "m", metrics: ["reach"] })).toEqual({ reach: 9 });
+    expect(await getMediaInsights({ context, media: { id: "m", media_type: "IMAGE" }, metrics: ["views", "reach"] })).toEqual({ views: 30, reach: 9 });
     expect(urlOf(1).searchParams.has("kind")).toBe(false);
   });
 
   it("reports a missing permission as such, so the results screen can say it", async () => {
     refuse(409, "instagram_insights_not_granted");
-    await expect(getMediaInsights({ context, mediaId: "m", metrics: ["reach"] })).rejects.toBeInstanceOf(PermissionError);
+    await expect(getMediaInsights({ context, media: { id: "m", media_type: "IMAGE" }, metrics: ["reach"] })).rejects.toBeInstanceOf(PermissionError);
   });
 
   it("has no daily follower series", async () => {

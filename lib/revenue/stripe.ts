@@ -240,7 +240,7 @@ async function recordReversal(
     where: { funnelId, paymentRef: { in: paymentRefs(object) } },
   });
   if (!pairs.length) {
-    await report(funnel, "Stripe returned money of a payment that was never received here.", object.id);
+    await report(funnel, "Stripe returned money of a payment that is not recorded here: it is older than the connection, or from another business and over 90 days old.", object.id);
     return;
   }
   const sale = await prisma.conversion.findFirst({

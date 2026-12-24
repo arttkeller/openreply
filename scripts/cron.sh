@@ -59,12 +59,14 @@ while true; do
       ;;
   esac
 
-  # Once a day, early: the token refresh has a 10-day window before expiry, so
-  # the exact hour does not matter — only that it happens every day.
+  # Once a day. 05:00 UTC is 02:00 in Brasilia: snapshot-content records the day
+  # that has just closed there. The other jobs only need to run every day.
   if [ "$hour" = "05" ] && [ "$last_daily" != "$today" ]; then
     last_daily="$today"
     call refresh-tokens
     call snapshot-followers
+    call snapshot-content
+    call delete-expired
   fi
 
   # Half a minute: short enough never to skip a slot, long enough to stay idle.

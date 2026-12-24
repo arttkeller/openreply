@@ -169,7 +169,7 @@ it("uses only selected-account synced insights and never default zeros", async (
   expect(
     await getMediaInsights({
       context,
-      mediaId: "post",
+      media: { id: "post", media_type: "VIDEO" },
       metrics: ["views", "saved"],
     })
   ).toEqual({ views: 5, saved: 2 });
@@ -183,7 +183,7 @@ it("uses only selected-account synced insights and never default zeros", async (
     ],
   });
   await expect(
-    getMediaInsights({ context, mediaId: "post", metrics: ["views"] })
+    getMediaInsights({ context, media: { id: "post", media_type: "VIDEO" }, metrics: ["views"] })
   ).rejects.toThrow();
 });
 it("uses dated follower snapshots without manufacturing missing days", async () => {

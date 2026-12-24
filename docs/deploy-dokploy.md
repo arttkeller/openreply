@@ -65,7 +65,7 @@ if you try to run migrations as part of the build (e.g. via the `vercel-build` s
 
 ## Gotcha #4 — Nothing runs the cron jobs
 
-The three jobs under `/api/cron` are scheduled by the `crons` block in
+The five jobs under `/api/cron` are scheduled by the `crons` block in
 `vercel.json`. Nothing outside Vercel reads that file, so on a self-hosted
 instance they simply never run — and none of them fails loudly:
 
@@ -76,6 +76,9 @@ instance they simply never run — and none of them fails loudly:
   published after it. Without it, a "next reel" campaign stays inert forever.
 - **`snapshot-followers`** keeps the follower history, which Instagram only
   retains for ~30 days.
+- **`snapshot-content`** records the views of each post at the end of the day.
+  Instagram only tells the current total, so a day without it is lost.
+- **`delete-expired`** deletes what passed the terms of the privacy policy.
 
 **Fix:** run `scripts/cron.sh` as a fourth service, from the same image as the
 web app — the same pattern as the worker, so the jobs live and die with the app
@@ -97,7 +100,7 @@ they belong to:
 `condition: service_healthy` matters: started alone, the first run fires while
 the web app is still booting and dies on connection refused.
 
-The script calls `attach-next-reel` every five minutes and the other two once a
+The script calls `attach-next-reel` every five minutes and the others once a
 day. Five minutes is deliberate — on Vercel this runs daily, which means a
 campaign prepared before publishing stays inactive for the whole first evening,
 when most of the comments arrive.

@@ -61,20 +61,28 @@ export async function getUserFirstName({
   return firstNameFrom(await meta.getUserName(context.accessToken, recipientId));
 }
 
+type InsightsMedia = Pick<
+  meta.InstagramMedia,
+  "id" | "media_type" | "media_product_type"
+>;
+
+export function isVideoLike(media: InsightsMedia): boolean {
+  return media.media_product_type === "REELS" || media.media_type === "VIDEO";
+}
+
 async function getConnectInsights(
   context: ConnectContext,
-  mediaId: string,
+  media: InsightsMedia,
   metrics: string[]
 ): Promise<meta.InstagramMediaInsights> {
-  // Reels have their own metric set. The results screen asks for views only on
-  // videos, so that is what tells them apart here.
+  // Reels have their own metric set, and Meta refuses the other one for them.
   const query = new URLSearchParams({
     accountId: context.accountId,
-    ...(metrics.includes("views") ? { kind: "reels" } : {}),
+    ...(isVideoLike(media) ? { kind: "reels" } : {}),
   });
   const values = await connectRequest<Record<string, number | null>>({
     apiKey: context.apiKey,
-    path: `/media/${encodeURIComponent(mediaId)}/insights?${query}`,
+    path: `/media/${encodeURIComponent(media.id)}/insights?${query}`,
   });
   return Object.fromEntries(
     metrics
@@ -85,17 +93,17 @@ async function getConnectInsights(
 
 export async function getMediaInsights({
   context,
-  mediaId,
+  media,
   metrics,
 }: {
   context: InstagramContext;
-  mediaId: string;
+  media: InsightsMedia;
   metrics: string[];
 }): Promise<meta.InstagramMediaInsights> {
   if (context.provider === "META")
-    return meta.getMediaInsights(context.accessToken, mediaId, metrics);
+    return meta.getMediaInsights(context.accessToken, media.id, metrics);
   if (context.provider === "CONNECT")
-    return getConnectInsights(context, mediaId, metrics);
+    return getConnectInsights(context, media, metrics);
   const result = await zernioRequest<{
     platformAnalytics?: {
       platformPostId: string;
@@ -104,10 +112,10 @@ export async function getMediaInsights({
     }[];
   }>({
     apiKey: context.apiKey,
-    path: `/analytics?postId=${encodeURIComponent(mediaId)}&accountId=${encodeURIComponent(context.accountId)}&platform=instagram`,
+    path: `/analytics?postId=${encodeURIComponent(media.id)}&accountId=${encodeURIComponent(context.accountId)}&platform=instagram`,
   });
   const analytics = result.platformAnalytics?.find(
-    (p) => p.accountId === context.accountId && p.platformPostId === mediaId
+    (p) => p.accountId === context.accountId && p.platformPostId === media.id
   )?.analytics;
   if (!analytics?.lastUpdated)
     throw new meta.PermissionError(

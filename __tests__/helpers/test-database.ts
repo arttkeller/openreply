@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { Client } from "pg";
+import { Client, Pool } from "pg";
 import { PrismaClient } from "../../app/generated/prisma/client";
 
 export const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -19,8 +19,11 @@ export async function createTestDatabase(prefix: string) {
     .filter((entry) => entry.isDirectory())
     .sort((a, b) => a.name.localeCompare(b.name)))
     await sql.query(readFileSync(path.join(root, name, "migration.sql"), "utf8"));
+  // Raw queries do not get the schema from Prisma.
+  const pool = new Pool({ connectionString: databaseUrl });
+  pool.on("connect", (client) => void client.query(`SET search_path TO "${schema}"`));
   const db = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: databaseUrl }, { schema }),
+    adapter: new PrismaPg(pool, { schema, disposeExternalPool: true }),
   });
   return {
     db,

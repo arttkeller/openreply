@@ -498,7 +498,7 @@
   "Create funnel": "Criar funil",
   "Add another business": "Adicionar outro negócio",
   "How to connect Stripe": "Como ligar a Stripe",
-  "Choose the Snapshot format, not Thin, and the latest API version.": "Escolha o formato Snapshot, não o Thin, e a versão mais recente da API.",
+  "Choose the Snapshot format, not Thin, and the latest API version.": "Escolha o formato Instantâneo (Snapshot), não o Mínimo (Thin), e a versão mais recente da API.",
   "Select these events:": "Marque estes eventos:",
   "Codes of the Stripe products, one per line": "Códigos dos produtos da Stripe, um por linha",
   "In Stripe, open dashboard.stripe.com/webhooks, create an event destination and choose your account.": "Na Stripe, abra dashboard.stripe.com/webhooks, crie um destino de evento e escolha a sua conta.",

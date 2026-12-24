@@ -783,8 +783,9 @@ export async function getMediaInsights(
 
   const result: InstagramMediaInsights = {};
   for (const entry of data.data) {
+    // No value is "not reported", never 0.
     result[entry.name as keyof InstagramMediaInsights] =
-      entry.values?.[0]?.value ?? 0;
+      entry.values?.[0]?.value;
   }
   return result;
 }

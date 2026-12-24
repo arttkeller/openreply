@@ -5,8 +5,8 @@ import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
 import {
   getAllUserMedia,
   getMediaInsights,
+  isVideoLike,
   PermissionError,
-  type InstagramMedia,
 } from "@/lib/instagram/provider";
 import { createInstagramContext } from "@/lib/instagram/provider";
 import {
@@ -14,6 +14,7 @@ import {
   getFollowerHistory,
   type FollowerHistoryPoint,
 } from "@/lib/reports/follower-history";
+import { mapWithConcurrency } from "@/lib/utils/map-with-concurrency";
 
 // Allow time for paginated media + per-post insight calls on larger accounts.
 export const maxDuration = 60;
@@ -24,29 +25,6 @@ const MAX_POSTS = 500;
 
 // How many insight requests to run at once.
 const INSIGHTS_CONCURRENCY = 8;
-
-/** Map over items with a bounded number of in-flight async operations. */
-async function mapWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  fn: (item: T, index: number) => Promise<R>
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-
-  async function worker() {
-    while (cursor < items.length) {
-      const index = cursor++;
-      results[index] = await fn(items[index], index);
-    }
-  }
-
-  const workers = Array.from({ length: Math.min(limit, items.length) }, () =>
-    worker()
-  );
-  await Promise.all(workers);
-  return results;
-}
 
 export interface OverviewPost {
   id: string;
@@ -89,10 +67,6 @@ export interface OverviewResponse {
   posts: OverviewPost[];
   provider?: "META" | "ZERNIO" | "CONNECT";
   limitations?: string[];
-}
-
-function isVideoLike(media: InstagramMedia): boolean {
-  return media.media_product_type === "REELS" || media.media_type === "VIDEO";
 }
 
 export async function GET(request: NextRequest) {
@@ -159,7 +133,7 @@ export async function GET(request: NextRequest) {
         try {
           const data = await getMediaInsights({
             context: accessToken,
-            mediaId: m.id,
+            media: m,
             metrics: metrics,
           });
           insightsAvailable = true;

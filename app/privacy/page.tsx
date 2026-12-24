@@ -24,6 +24,12 @@ export default function PrivacyPage() {
           diagnostics, and, when a workspace sets up revenue tracking, the
           signups and payments described below.
         </p>
+        <p className="mt-3">
+          When someone opens a link sent by a campaign, we record the date, the
+          post it came from, the browser, the page it was opened from, and coded
+          forms of the recipient and of the IP address. We use this only to
+          count the clicks of each post and campaign.
+        </p>
       </section>
 
       <section>
@@ -85,6 +91,11 @@ export default function PrivacyPage() {
           email are then deleted, and the sale stays in the totals without them.
           Only the account id is kept, so that a later notice does not bring the
           person back.
+        </p>
+        <p className="mt-3">
+          Raw notices received from Instagram are deleted after 90 days. After
+          12 months, a click on a link loses the codes that tie it to a person
+          and to an internet connection. It still counts for the post.
         </p>
       </section>
 
