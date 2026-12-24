@@ -1,7 +1,24 @@
 import * as meta from "@/lib/meta/client";
+import { connectRequest } from "@/lib/connect/client";
 import { zernioRequest } from "@/lib/zernio/client";
 import { firstNameFrom } from "@/lib/tracking/message";
-import type { InstagramContext, ZernioContext } from "./context";
+import type {
+  ConnectContext,
+  InstagramContext,
+  ZernioContext,
+} from "./context";
+
+// Null when Connect does not answer, like the direct Meta lookups: an unknown
+// name or follow status must not fail the message.
+async function getConnectPerson(context: ConnectContext, recipientId: string) {
+  return connectRequest<{
+    name: string | null;
+    followsBusiness: boolean | null;
+  }>({
+    apiKey: context.apiKey,
+    path: `/users/${encodeURIComponent(recipientId)}?accountId=${encodeURIComponent(context.accountId)}`,
+  }).catch(() => null);
+}
 
 export async function getUserFollowStatus({
   context,
@@ -12,6 +29,10 @@ export async function getUserFollowStatus({
 }): Promise<boolean | null> {
   if (context.provider === "META")
     return meta.getUserFollowStatus(context.accessToken, recipientId);
+  if (context.provider === "CONNECT")
+    return (
+      (await getConnectPerson(context, recipientId))?.followsBusiness ?? null
+    );
   try {
     const result = await zernioRequest<{ isFollower: boolean | null }>({
       apiKey: context.apiKey,
@@ -23,8 +44,8 @@ export async function getUserFollowStatus({
   }
 }
 
-// ponytail: direct Meta only; Zernio has no profile-name endpoint wired here, so
-// {first_name} falls back to no greeting on that provider.
+// ponytail: Zernio has no profile-name endpoint wired here, so {first_name}
+// falls back to no greeting on that provider.
 export async function getUserFirstName({
   context,
   recipientId,
@@ -32,8 +53,34 @@ export async function getUserFirstName({
   context: InstagramContext;
   recipientId: string;
 }): Promise<string | null> {
-  if (context.provider !== "META") return null;
+  if (context.provider === "ZERNIO") return null;
+  if (context.provider === "CONNECT")
+    return firstNameFrom(
+      (await getConnectPerson(context, recipientId))?.name ?? null
+    );
   return firstNameFrom(await meta.getUserName(context.accessToken, recipientId));
+}
+
+async function getConnectInsights(
+  context: ConnectContext,
+  mediaId: string,
+  metrics: string[]
+): Promise<meta.InstagramMediaInsights> {
+  // Reels have their own metric set. The results screen asks for views only on
+  // videos, so that is what tells them apart here.
+  const query = new URLSearchParams({
+    accountId: context.accountId,
+    ...(metrics.includes("views") ? { kind: "reels" } : {}),
+  });
+  const values = await connectRequest<Record<string, number | null>>({
+    apiKey: context.apiKey,
+    path: `/media/${encodeURIComponent(mediaId)}/insights?${query}`,
+  });
+  return Object.fromEntries(
+    metrics
+      .filter((metric) => typeof values[metric] === "number")
+      .map((metric) => [metric, values[metric]])
+  );
 }
 
 export async function getMediaInsights({
@@ -47,6 +94,8 @@ export async function getMediaInsights({
 }): Promise<meta.InstagramMediaInsights> {
   if (context.provider === "META")
     return meta.getMediaInsights(context.accessToken, mediaId, metrics);
+  if (context.provider === "CONNECT")
+    return getConnectInsights(context, mediaId, metrics);
   const result = await zernioRequest<{
     platformAnalytics?: {
       platformPostId: string;

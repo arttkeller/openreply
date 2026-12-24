@@ -1,5 +1,6 @@
 "use client";
 
+import { connectErrorText } from "@/lib/connect/error-text";
 import type { StaticMessageKey } from "@/lib/i18n";
 import { useI18n } from "@/lib/i18n/provider";
 import { useSearchParams } from "next/navigation";
@@ -30,6 +31,12 @@ const MESSAGES: Record<string, { tone: Tone; title: StaticMessageKey; detail: St
     title: "Not permitted",
     detail:
       "Only workspace owners and admins can connect an Instagram account.",
+  },
+  connect_key: {
+    tone: "warning",
+    title: "Paste your Connect key first",
+    detail:
+      "OpenReply connects Instagram through BlackAi Connect. Save the key below and click Connect Instagram again.",
   },
   already_connected: {
     tone: "warning",
@@ -77,22 +84,16 @@ export function InstagramConnectNotice() {
     );
   }
 
-  if (status === "failed") {
-    const reason = searchParams.get("reason");
-
+  if (status === "failed")
     return (
-      <Notice tone="error" title={t("Instagram connection failed")}>
-        <p>
-          {t("Instagram accepted the login but the connection could not be completed. This is usually a mismatched redirect URI or an app that is missing the required permissions.")}
-        </p>
-        {reason && (
-          <p className="mt-2 font-mono text-xs break-words opacity-80">
-            {reason}
-          </p>
-        )}
-      </Notice>
+      <Failure
+        text="Instagram accepted the login but the connection could not be completed. This is usually a mismatched redirect URI or an app that is missing the required permissions."
+        reason={searchParams.get("reason")}
+      />
     );
-  }
+
+  if (status === "connect_failed")
+    return <ConnectFailure reason={searchParams.get("reason")} />;
 
   const known = MESSAGES[status];
   if (!known) return null;
@@ -100,6 +101,36 @@ export function InstagramConnectNotice() {
   return (
     <Notice tone={known.tone} title={t(known.title)}>
       <p>{t(known.detail)}</p>
+    </Notice>
+  );
+}
+
+function ConnectFailure({ reason }: { reason: string | null }) {
+  const known = connectErrorText(reason);
+  return known ? (
+    <Failure text={known} />
+  ) : (
+    <Failure
+      text="Connect could not finish the login. No account was changed. Try again."
+      reason={reason && /^[a-z_]{1,40}$/.test(reason) ? reason : null}
+    />
+  );
+}
+
+function Failure({
+  text,
+  reason,
+}: {
+  text: StaticMessageKey;
+  reason?: string | null;
+}) {
+  const { t } = useI18n();
+  return (
+    <Notice tone="error" title={t("Instagram connection failed")}>
+      <p>{t(text)}</p>
+      {reason && (
+        <p className="mt-2 font-mono text-xs break-words opacity-80">{reason}</p>
+      )}
     </Notice>
   );
 }

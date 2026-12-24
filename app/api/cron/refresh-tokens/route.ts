@@ -32,7 +32,12 @@ export async function GET(request: NextRequest) {
   const accountsToRefresh = await prisma.instagramAccount.findMany({
     where: {
       accessToken: { not: "" },
-      provider: "META",
+      // Accounts on Connect keep their old access alive, as the way back. Once
+      // expired it cannot be renewed, and they do not depend on it.
+      OR: [
+        { provider: "META" },
+        { provider: "CONNECT", tokenExpiresAt: { gt: now } },
+      ],
       tokenExpiresAt: {
         not: null,
         lte: cutoffDate,

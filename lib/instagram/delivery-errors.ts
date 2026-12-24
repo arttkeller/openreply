@@ -3,6 +3,7 @@ import {
   RateLimitError,
   TokenExpiredError,
 } from "@/lib/meta/client";
+import { ConnectApiError } from "@/lib/connect/client";
 import {
   ZernioApiError,
   ZernioDeliveryUnconfirmedError,
@@ -33,7 +34,7 @@ export function isDeliveryUnconfirmed(
 export function isConfirmedSendRejection(error: unknown): boolean {
   if (error instanceof RateLimitError || error instanceof TokenExpiredError)
     return true;
-  if (error instanceof ZernioApiError)
+  if (error instanceof ZernioApiError || error instanceof ConnectApiError)
     return error.code >= 400 && error.code < 500;
   return (
     error instanceof MetaApiError && [10, 100, 200, 551].includes(error.code)

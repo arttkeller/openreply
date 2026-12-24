@@ -38,6 +38,7 @@ import {
 import {
   createInstagramContext,
   type InstagramContext,
+  type ProviderAccount,
 } from "@/lib/instagram/provider";
 import { matchKeywords } from "@/lib/utils/keyword-matcher";
 
@@ -89,6 +90,7 @@ export async function reconcileComments(): Promise<void> {
           provider: true,
           workspaceId: true,
           zernioAccountId: true,
+          connectAccountId: true,
         },
       },
     },
@@ -130,15 +132,7 @@ async function sweepCampaign({
     keywords: string[];
     wholeWordMatch: boolean;
     publicReplyEnabled: boolean;
-    instagramAccount: {
-      id: string;
-      instagramId: string;
-      username: string;
-      accessToken: string;
-      provider: "META" | "ZERNIO";
-      workspaceId: string;
-      zernioAccountId: string | null;
-    };
+    instagramAccount: ProviderAccount & { id: string; username: string };
   };
   sinceMs: number;
   tokenCache: Map<string, InstagramContext | null>;

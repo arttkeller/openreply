@@ -30,6 +30,7 @@ export async function GET(request: NextRequest) {
       OR: [
         { provider: "META", accessToken: { not: "" } },
         { provider: "ZERNIO", zernioAccountId: { not: null } },
+        { provider: "CONNECT", connectAccountId: { not: null } },
       ],
     },
     select: {
@@ -40,6 +41,7 @@ export async function GET(request: NextRequest) {
       accessToken: true,
       provider: true,
       zernioAccountId: true,
+      connectAccountId: true,
     },
   });
 

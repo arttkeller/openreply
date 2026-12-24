@@ -1,44 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
 import { getBaseUrl } from "@/lib/env";
 import { canConnectInstagramAccount } from "@/lib/instagram-accounts";
+import { authorizeLoginReturn } from "@/lib/instagram/login-return";
 import { getLongLivedToken, getUserInfo, subscribeInstagramAccountToWebhooks } from "@/lib/meta/client";
-import {
-  encryptToken,
-  exchangeCodeForToken,
-  verifyOAuthState,
-} from "@/lib/meta/oauth";
-import { canManageWorkspace } from "@/lib/workspace-access";
+import { encryptToken, exchangeCodeForToken } from "@/lib/meta/oauth";
 
 export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get("code");
   const error = request.nextUrl.searchParams.get("error");
-  const state = verifyOAuthState(request.nextUrl.searchParams.get("state"));
   const baseUrl = getBaseUrl();
 
   if (error) {
     return NextResponse.redirect(`${baseUrl}/settings?instagram=denied`);
   }
 
-  if (!code || !state) {
+  if (!code) {
     return NextResponse.redirect(`${baseUrl}/settings?instagram=invalid`);
   }
 
-  const session = await auth();
-  if (!session?.user?.id) {
-    return NextResponse.redirect(`${baseUrl}/login`);
-  }
-
-  const membership = await prisma.workspaceMember.findFirst({
-    where: {
-      workspaceId: state.workspaceId,
-      userId: session.user.id,
-    },
-  });
-
-  if (!membership || !canManageWorkspace(membership.role)) {
-    return NextResponse.redirect(`${baseUrl}/settings?instagram=forbidden`);
+  const state = await authorizeLoginReturn(
+    request.nextUrl.searchParams.get("state")
+  );
+  if ("refusedTo" in state) {
+    return NextResponse.redirect(`${baseUrl}${state.refusedTo}`);
   }
 
   try {
@@ -83,7 +68,9 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // Also takes an account back from Connect: this login is the way back.
     const data = {
+      provider: "META" as const,
       username: userInfo.username,
       name: userInfo.name,
       accessToken: encryptedToken,
@@ -93,11 +80,11 @@ export async function GET(request: NextRequest) {
     const existing = await prisma.instagramAccount.findUnique({ where: { instagramId } });
     if (existing) {
       const updated = await prisma.instagramAccount.updateMany({
-        where: { id: existing.id, workspaceId: state.workspaceId, provider: 'META' }, data,
+        where: { id: existing.id, workspaceId: state.workspaceId, provider: { in: ['META', 'CONNECT'] } }, data,
       });
       if (!updated.count) return NextResponse.redirect(`${baseUrl}/settings?instagram=already_connected`);
     } else {
-      await prisma.instagramAccount.create({ data: { ...data, workspaceId: state.workspaceId, instagramId, provider: 'META' } });
+      await prisma.instagramAccount.create({ data: { ...data, workspaceId: state.workspaceId, instagramId } });
     }
 
     return NextResponse.redirect(`${baseUrl}/dashboard?connected=true`);

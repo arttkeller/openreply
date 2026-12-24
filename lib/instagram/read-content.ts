@@ -1,6 +1,11 @@
 import * as meta from "@/lib/meta/client";
+import { connectRequest } from "@/lib/connect/client";
 import { zernioRequest } from "@/lib/zernio/client";
-import type { InstagramContext } from "./context";
+import {
+  toProfessionalId,
+  type ConnectContext,
+  type InstagramContext,
+} from "./context";
 
 type Comment = {
   id: string;
@@ -9,6 +14,46 @@ type Comment = {
   from?: { id: string; username?: string };
   replies?: Comment[];
 };
+
+async function getConnectComments(
+  context: ConnectContext,
+  mediaId: string,
+  sinceMs: number
+): Promise<meta.InstagramComment[]> {
+  const query = new URLSearchParams({
+    accountId: context.accountId,
+    since: new Date(sinceMs).toISOString(),
+  });
+  const { data } = await connectRequest<{
+    data: {
+      id: string;
+      text: string;
+      timestamp: string;
+      fromId: string | null;
+      fromUsername: string | null;
+      repliedByAccount: boolean;
+    }[];
+  }>({
+    apiKey: context.apiKey,
+    path: `/media/${encodeURIComponent(mediaId)}/comments?${query}`,
+  });
+  return data.map((c) => ({
+    id: c.id,
+    text: c.text,
+    timestamp: c.timestamp,
+    from: c.fromId
+      ? {
+          id: toProfessionalId(context, c.fromId),
+          username: c.fromUsername ?? undefined,
+        }
+      : undefined,
+    // Connect only says that the account answered; the sweep looks for a reply
+    // written by the account.
+    ...(c.repliedByAccount
+      ? { replies: { data: [{ id: c.id, from: { id: context.instagramId } }] } }
+      : {}),
+  }));
+}
 
 export async function getRecentMediaComments({
   context,
@@ -28,6 +73,8 @@ export async function getRecentMediaComments({
       sinceMs,
       max
     );
+  if (context.provider === "CONNECT")
+    return (await getConnectComments(context, mediaId, sinceMs)).slice(0, max);
   const results: meta.InstagramComment[] = [];
   const seen = new Set<string>();
   let cursor: string | undefined;
@@ -62,6 +109,56 @@ export async function getRecentMediaComments({
     .slice(0, max);
 }
 
+// Connect serves up to 50 posts a page.
+const CONNECT_MEDIA_PAGE = 50;
+
+async function getConnectMedia(
+  context: ConnectContext,
+  max: number
+): Promise<meta.InstagramMedia[]> {
+  const results: meta.InstagramMedia[] = [];
+  let after: string | null = null;
+  do {
+    const query = new URLSearchParams({
+      accountId: context.accountId,
+      limit: String(Math.min(CONNECT_MEDIA_PAGE, max - results.length)),
+      ...(after ? { after } : {}),
+    });
+    const page: {
+      data: {
+        id: string;
+        mediaType: string | null;
+        productType: string | null;
+        caption: string | null;
+        thumbnailUrl: string | null;
+        permalink: string | null;
+        timestamp: string | null;
+        likeCount: number | null;
+        commentsCount: number | null;
+      }[];
+      nextCursor: string | null;
+    } = await connectRequest({
+      apiKey: context.apiKey,
+      path: `/media?${query}`,
+    });
+    results.push(
+      ...page.data.map((m) => ({
+        id: m.id,
+        media_type: m.mediaType ?? "",
+        media_product_type: m.productType ?? undefined,
+        caption: m.caption ?? undefined,
+        thumbnail_url: m.thumbnailUrl ?? undefined,
+        permalink: m.permalink ?? undefined,
+        timestamp: m.timestamp ?? "",
+        like_count: m.likeCount ?? undefined,
+        comments_count: m.commentsCount ?? undefined,
+      }))
+    );
+    after = page.data.length ? page.nextCursor : null;
+  } while (after && results.length < max);
+  return results.slice(0, max);
+}
+
 export async function getUserMedia({
   context,
   limit = 25,
@@ -71,6 +168,7 @@ export async function getUserMedia({
 }): Promise<meta.InstagramMedia[]> {
   if (context.provider === "META")
     return meta.getUserMedia(context.accessToken, limit);
+  if (context.provider === "CONNECT") return getConnectMedia(context, limit);
   const result = await zernioRequest<{
     posts: {
       id: string;
@@ -126,6 +224,25 @@ export async function getUserInfo({
   context: InstagramContext;
 }): Promise<meta.InstagramUser> {
   if (context.provider === "META") return meta.getUserInfo(context.accessToken);
+  if (context.provider === "CONNECT") {
+    const profile = await connectRequest<{
+      followersCount: number | null;
+      username: string | null;
+      name: string | null;
+      profilePictureUrl: string | null;
+    }>({
+      apiKey: context.apiKey,
+      path: `/profile?accountId=${encodeURIComponent(context.accountId)}`,
+    });
+    return {
+      id: context.instagramId,
+      user_id: context.instagramId,
+      username: profile.username ?? "",
+      name: profile.name ?? undefined,
+      profile_picture_url: profile.profilePictureUrl ?? undefined,
+      followers_count: profile.followersCount ?? undefined,
+    };
+  }
   const result = await zernioRequest<{
     accounts: {
       _id: string;

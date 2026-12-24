@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/db/client", () => ({
-  prisma: { zernioConnection: { findUnique: vi.fn() } },
+  prisma: {
+    zernioConnection: { findUnique: vi.fn() },
+    connectConnection: { findUnique: vi.fn() },
+  },
 }));
 vi.mock("@/lib/meta/oauth", () => ({
   decryptToken: (value: string) => `decrypted:${value}`,
 }));
 import {
   createInstagramContext,
+  hasInstagramCredentials,
   sendPrivateReplyWithButton,
   sendDirectMessageWithLinkButton,
   getRecentMediaComments,
@@ -42,6 +46,7 @@ describe("Instagram provider boundary", () => {
         provider: "ZERNIO",
         workspaceId: "workspace",
         zernioAccountId: "selected",
+        connectAccountId: null,
         instagramId: "ig",
         accessToken: "",
       })
@@ -279,4 +284,50 @@ it('treats a lost public-reply response as unconfirmed instead of safe to repeat
   respond({ data: {} });
   await expect(sendCommentReply({ context, commentId: 'comment', postId: 'post', message: 'Thanks' })).rejects.toMatchObject({ name: 'ZernioDeliveryUnconfirmedError' });
   expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+describe("Connect provider", () => {
+  const account = {
+    provider: "CONNECT" as const,
+    workspaceId: "workspace",
+    zernioAccountId: null,
+    connectAccountId: "app-scoped",
+    instagramId: "ig",
+    accessToken: "old-meta-token",
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  it("uses the key of the account workspace and never the old Meta token", async () => {
+    vi.mocked(prisma.connectConnection.findUnique).mockResolvedValue({
+      apiKey: "encrypted",
+    } as Awaited<ReturnType<typeof prisma.connectConnection.findUnique>>);
+    expect(await createInstagramContext(account, "job:campaign")).toEqual({
+      provider: "CONNECT",
+      apiKey: "decrypted:encrypted",
+      accountId: "app-scoped",
+      instagramId: "ig",
+      operationId: "job:campaign",
+    });
+    expect(prisma.connectConnection.findUnique).toHaveBeenCalledWith({
+      where: { workspaceId: "workspace" },
+      select: { apiKey: true },
+    });
+  });
+
+  it("refuses an account without a Connect id or a workspace without a key", async () => {
+    expect(hasInstagramCredentials(account)).toBe(true);
+    expect(
+      hasInstagramCredentials({ ...account, connectAccountId: null })
+    ).toBe(false);
+    await expect(
+      createInstagramContext({ ...account, connectAccountId: null })
+    ).rejects.toThrow("not connected");
+    vi.mocked(prisma.connectConnection.findUnique).mockResolvedValue(null);
+    await expect(createInstagramContext(account)).rejects.toThrow("missing");
+  });
 });

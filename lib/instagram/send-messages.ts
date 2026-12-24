@@ -1,40 +1,36 @@
 import { createHash, randomUUID } from "node:crypto";
 import * as meta from "@/lib/meta/client";
+import { connectCall, type ConnectOutcome } from "@/lib/connect/client";
 import {
   zernioRequest,
   ZernioApiError,
   ZernioDeliveryUnconfirmedError,
 } from "@/lib/zernio/client";
-import type { InstagramContext, ZernioContext } from "./context";
+import type {
+  ConnectContext,
+  InstagramContext,
+  ZernioContext,
+} from "./context";
+import { DeliveryUnconfirmedError } from "./delivery-errors";
 
 type Button =
   | { type: "url"; title: string; url: string }
   | { type: "postback"; title: string; payload: string };
 
-async function sendZernioMessage({
-  context,
-  recipientId,
-  commentId,
-  postId,
-  text,
-  buttons,
-}: {
-  context: ZernioContext;
+type OutgoingMessage = {
   recipientId?: string;
   commentId?: string;
   postId?: string;
   text: string;
   buttons?: Button[];
-}) {
-  const path = commentId
-    ? `/inbox/comments/${encodeURIComponent(postId ?? commentId)}/${encodeURIComponent(commentId)}/private-reply`
-    : `/inbox/conversations/${encodeURIComponent(recipientId!)}/messages`;
-  const body = {
-    accountId: context.accountId,
-    message: buttons ? text.slice(0, 640) : text,
-    ...(buttons ? { buttons } : {}),
-  };
-  const idempotencyKey = createHash("sha256")
+};
+
+function idempotencyKeyFor(
+  context: ZernioContext | ConnectContext,
+  path: string,
+  body: unknown
+) {
+  return createHash("sha256")
     .update(
       JSON.stringify({
         operationId: context.operationId ?? randomUUID(),
@@ -43,6 +39,119 @@ async function sendZernioMessage({
       })
     )
     .digest("hex");
+}
+
+function sendMessage({
+  context,
+  ...message
+}: OutgoingMessage & { context: ZernioContext | ConnectContext }) {
+  return context.provider === "CONNECT"
+    ? sendConnectMessage({ context, ...message })
+    : sendZernioMessage({ context, ...message });
+}
+
+// The last wait outlives a restart of Connect, which every deploy of it causes.
+const CONNECT_RETRY_DELAYS_MS = [1_000, 10_000];
+
+// A refusal proves that the message is not out. Meta's codes 1 and 2 are unknown
+// errors, so they prove nothing. After an unclear attempt, only Meta's own
+// refusal (422) says something about that attempt.
+function isRefusal(
+  { status, error }: Extract<ConnectOutcome<unknown>, { ok: false }>,
+  unclear: boolean
+): boolean {
+  if ([1, 2].includes(error.code)) return false;
+  if (status === 422) return true;
+  return !unclear && status >= 400 && status < 500;
+}
+
+// `retryDelays` needs an idempotency key: Connect stores the key before it calls
+// Meta and never sends the same one twice.
+async function sendThroughConnect({
+  request,
+  idField,
+  retryDelays = [],
+  unclear = false,
+}: {
+  request: Parameters<typeof connectCall>[0];
+  idField: "messageId" | "id";
+  retryDelays?: number[];
+  unclear?: boolean;
+}): Promise<string> {
+  const outcome = await connectCall<{ messageId?: string; id?: string }>(
+    request
+  );
+  const id = outcome.ok ? outcome.data[idField] : undefined;
+  if (id) return id;
+  if (!outcome.ok && isRefusal(outcome, unclear)) throw outcome.error;
+  const [delay, ...remaining] = retryDelays;
+  if (outcome.status < 500 || delay === undefined)
+    throw new DeliveryUnconfirmedError(
+      outcome.ok ? new Error("Connect returned no id") : outcome.error
+    );
+  await new Promise((resolve) => setTimeout(resolve, delay));
+  return sendThroughConnect({
+    request,
+    idField,
+    retryDelays: remaining,
+    unclear: true,
+  });
+}
+
+async function sendConnectMessage({
+  context,
+  recipientId,
+  commentId,
+  text,
+  buttons,
+}: OutgoingMessage & { context: ConnectContext }) {
+  const path = "/messages";
+  const body = {
+    accountId: context.accountId,
+    recipient: commentId ? { commentId } : { id: recipientId },
+    text: buttons ? text.slice(0, 640) : text,
+    ...(buttons
+      ? {
+          buttons: buttons.map((button) =>
+            button.type === "url" ? { ...button, type: "web_url" } : button
+          ),
+        }
+      : {}),
+  };
+  const messageId = await sendThroughConnect({
+    request: {
+      apiKey: context.apiKey,
+      path,
+      method: "POST",
+      body,
+      idempotencyKey: idempotencyKeyFor(context, path, body),
+    },
+    idField: "messageId",
+    retryDelays: CONNECT_RETRY_DELAYS_MS,
+  });
+  return {
+    message_id: messageId,
+    ...(recipientId ? { recipient_id: recipientId } : {}),
+  };
+}
+
+async function sendZernioMessage({
+  context,
+  recipientId,
+  commentId,
+  postId,
+  text,
+  buttons,
+}: OutgoingMessage & { context: ZernioContext }) {
+  const path = commentId
+    ? `/inbox/comments/${encodeURIComponent(postId ?? commentId)}/${encodeURIComponent(commentId)}/private-reply`
+    : `/inbox/conversations/${encodeURIComponent(recipientId!)}/messages`;
+  const body = {
+    accountId: context.accountId,
+    message: buttons ? text.slice(0, 640) : text,
+    ...(buttons ? { buttons } : {}),
+  };
+  const idempotencyKey = idempotencyKeyFor(context, path, body);
   const result = await zernioRequest<{
     messageId?: string;
     data?: { messageId: string };
@@ -93,7 +202,7 @@ export async function sendPrivateReply({
       commentId,
       message
     );
-  return sendZernioMessage({ context, commentId, postId, text: message });
+  return sendMessage({ context, commentId, postId, text: message });
 }
 
 export async function sendPrivateReplyWithButton({
@@ -122,7 +231,7 @@ export async function sendPrivateReplyWithButton({
       buttonTitle,
       payload
     );
-  return sendZernioMessage({
+  return sendMessage({
     context,
     commentId,
     postId,
@@ -155,7 +264,7 @@ export async function sendDirectMessageWithButton({
       buttonTitle,
       payload
     );
-  return sendZernioMessage({
+  return sendMessage({
     context,
     recipientId: userId,
     text: text,
@@ -186,7 +295,7 @@ export async function sendPrivateReplyWithLinkButton({
       text,
       buttons
     );
-  return sendZernioMessage({
+  return sendMessage({
     context,
     commentId,
     postId,
@@ -213,7 +322,7 @@ export async function sendDirectMessage({
       userId,
       message
     );
-  return sendZernioMessage({ context, recipientId: userId, text: message });
+  return sendMessage({ context, recipientId: userId, text: message });
 }
 
 export async function sendDirectMessageWithLinkButton({
@@ -237,7 +346,7 @@ export async function sendDirectMessageWithLinkButton({
       text,
       buttons
     );
-  return sendZernioMessage({
+  return sendMessage({
     context,
     recipientId: userId,
     text: text,
@@ -258,6 +367,18 @@ export async function sendCommentReply({
 }) {
   if (context.provider === "META")
     return meta.sendCommentReply(context.accessToken, commentId, message);
+  if (context.provider === "CONNECT")
+    return {
+      id: await sendThroughConnect({
+        request: {
+          apiKey: context.apiKey,
+          path: `/comments/${encodeURIComponent(commentId)}/replies`,
+          method: "POST",
+          body: { accountId: context.accountId, message },
+        },
+        idField: "id",
+      }),
+    };
   const result = await zernioRequest<{ data: { commentId: string } }>({
     apiKey: context.apiKey,
     path: `/inbox/comments/${encodeURIComponent(postId ?? commentId)}`,

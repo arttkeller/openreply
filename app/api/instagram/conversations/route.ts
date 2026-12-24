@@ -7,6 +7,7 @@ import {
   MetaApiError,
 } from "@/lib/instagram/provider";
 import { createInstagramContext } from "@/lib/instagram/provider";
+import { isDeliveryUnconfirmed } from "@/lib/instagram/delivery-errors";
 
 export interface ConversationListItem {
   id: string;
@@ -155,10 +156,17 @@ export async function POST(request: NextRequest) {
     console.error("[Conversations] Send error:", err);
     // Surface Meta's own message — the common case is the 24-hour messaging
     // window having closed, which the user needs to see explicitly.
+    const unconfirmed = isDeliveryUnconfirmed(err);
     const message =
-      err instanceof MetaApiError ? err.message : "Failed to send message";
+      unconfirmed || err instanceof MetaApiError
+        ? err.message
+        : "Failed to send message";
     return NextResponse.json(
-      { success: false, error: message },
+      {
+        success: false,
+        error: message,
+        ...(unconfirmed ? { unconfirmed } : {}),
+      },
       { status: 502 }
     );
   }

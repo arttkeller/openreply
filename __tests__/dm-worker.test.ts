@@ -19,6 +19,7 @@ const {
 } = vi.hoisted(() => ({
   mockPrisma: {
     zernioConnection: { findUnique: vi.fn() },
+    connectConnection: { findUnique: vi.fn() },
     postbackDelivery: { create: vi.fn(), delete: vi.fn() },
     automation: {
       findMany: vi.fn(),
@@ -1285,6 +1286,84 @@ it('keeps an unconfirmed public reply untouched after the DM was delivered', asy
   mockPrisma.dmLog.findUnique.mockResolvedValue({ status: 'SENT', publicReplyDeliveryUnconfirmed: true, publicReplySentAt: null });
   await getProcessor()(createMockJob());
   expect(mockPrisma.dmLog.update).not.toHaveBeenCalled();
+});
+
+describe("Connect worker routing", () => {
+  const connectAutomation = {
+    ...mockAutomation,
+    instagramAccount: {
+      ...mockAutomation.instagramAccount,
+      provider: "CONNECT",
+      workspaceId: "workspace_123",
+      connectAccountId: "app_scoped",
+    },
+  };
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    mockPrisma.connectConnection.findUnique.mockResolvedValue({
+      apiKey: "encrypted_key",
+    });
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("asks for the follow when the status is unknown, all through Connect", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([
+      { ...connectAutomation, requireFollow: true },
+    ]);
+    fetchMock
+      .mockResolvedValueOnce(
+        Response.json({ name: null, username: null, followsBusiness: null })
+      )
+      .mockResolvedValueOnce(Response.json({ messageId: "sent" }));
+    await getProcessor()(createMockJob());
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({
+      accountId: "app_scoped",
+      recipient: { commentId: "comment_555" },
+      buttons: [{ type: "postback", payload: "followcheck:auto_789" }],
+    });
+    expect(mockGetUserFollowStatus).not.toHaveBeenCalled();
+    expect(mockSendPrivateReplyWithButton).not.toHaveBeenCalled();
+  });
+
+  it("records an unclear keyword reply as unconfirmed, so a retry of the job skips it", async () => {
+    mockPrisma.automation.findMany.mockResolvedValue([
+      { ...connectAutomation, dmTriggerEnabled: true, requireFollow: false },
+    ]);
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { error: { code: "idempotency_pending", message: "Pending" } },
+        { status: 202 }
+      )
+    );
+    const job = {
+      name: "process-message",
+      data: {
+        instagramAccountId: "ig_456",
+        messageId: "mid_abc",
+        messageText: "LINK",
+        senderId: "commenter_999",
+      },
+      id: "message_job_001",
+      attemptsMade: 0,
+    };
+    await expect(getProcessor()(job)).rejects.toMatchObject({
+      name: "UnrecoverableError",
+      message: expect.stringContaining("unconfirmed"),
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.dmLog.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          status: "FAILED",
+          dmDeliveryUnconfirmed: true,
+        }),
+      })
+    );
+  });
 });
 
 describe("durable Zernio postback delivery", () => {

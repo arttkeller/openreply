@@ -531,6 +531,49 @@ export interface InstagramConversation {
   messages?: { data: InstagramMessage[] };
 }
 
+export type ConversationPageRequest = {
+  limit: number;
+  after?: string;
+  /** False asks only for id and time, which gets past a broken conversation. */
+  details: boolean;
+};
+export type ConversationPage = {
+  data?: InstagramConversation[];
+  paging?: { next?: string; cursors?: { after?: string } };
+};
+
+type ReadConversationPage = (
+  request: ConversationPageRequest
+) => Promise<ConversationPage>;
+
+async function readAroundBrokenConversation(
+  readPage: ReadConversationPage,
+  { limit: startLimit, after }: { limit: number; after?: string }
+) {
+  let limit = startLimit;
+  while (true) {
+    try {
+      const page = await readPage({ limit, after, details: true });
+      return { page, limit, unavailable: false };
+    } catch (error) {
+      if (!(error instanceof MetaApiError) || error.code !== 1) throw error;
+      if (limit > 1) {
+        limit = Math.floor(limit / 2);
+        continue;
+      }
+      // This exact cursor succeeds with id,updated_time in the reported case.
+      // If even that fails, propagate the failure; do not skip unknown data.
+      const page = await readPage({ limit: 1, after, details: false });
+      console.warn("[Conversations] Detail expansion unavailable", {
+        code: error.code,
+        subcode: error.subcode,
+        trace: error.fbTraceId,
+      });
+      return { page, limit, unavailable: true };
+    }
+  }
+}
+
 /**
  * Load up to 50 recent conversations. A single broken field expansion can make
  * Meta reject the entire page with code 1 (upstream issue #60). Halve only those
@@ -540,85 +583,66 @@ export interface InstagramConversation {
  * Healthy accounts still need just one request. Auth, permission, rate-limit,
  * transport and minimal-list failures remain visible rather than looking empty.
  */
-export async function getConversations(
-  accessToken: string,
-  igUserId: string
+export async function collectConversations(
+  readPage: ReadConversationPage
 ): Promise<InstagramConversation[]> {
-  const fields =
-    "participants,updated_time,messages.limit(1){message,from,created_time}";
-  type Page = {
-    data?: InstagramConversation[];
-    paging?: { next?: string; cursors?: { after?: string } };
-  };
-  const results: InstagramConversation[] = [];
-  const seenIds = new Set<string>();
+  const found = new Map<string, InstagramConversation>();
   const seenCursors = new Set<string>();
   let after: string | undefined;
   let pageSize = 50;
 
-  async function readPage(limit: number, requestedFields: string): Promise<Page> {
-    // Never follow Meta's next URL: rebuild on our trusted host and carry the
-    // token separately. A messages.paging cursor must never advance this list.
-    const url = new URL(`${instagramGraphBase()}/${igUserId}/conversations`);
-    url.searchParams.set("platform", "instagram");
-    url.searchParams.set("fields", requestedFields);
-    url.searchParams.set("limit", String(limit));
-    if (after) url.searchParams.set("after", after);
-    return handleResponse<Page>(
-      await fetch(url.toString(), {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        signal: AbortSignal.timeout(10_000),
-      })
-    );
-  }
-
   // Also bound cursor traversal in case Meta repeats data with changing cursors.
-  for (let pages = 0; pages < 100 && results.length < 50; pages++) {
-    let limit = Math.min(pageSize, 50 - results.length);
-    let page: Page;
-    let unavailable = false;
-    while (true) {
-      try {
-        page = await readPage(limit, fields);
-        break;
-      } catch (error) {
-        if (!(error instanceof MetaApiError) || error.code !== 1) throw error;
-        if (limit > 1) {
-          limit = Math.max(1, Math.floor(limit / 2));
-          continue;
-        }
-        // This exact cursor succeeds with id,updated_time in the reported case.
-        // If even that fails, propagate the failure; do not skip unknown data.
-        page = await readPage(1, "id,updated_time");
-        unavailable = true;
-        console.warn("[Conversations] Detail expansion unavailable", {
-          code: error.code,
-          subcode: error.subcode,
-          trace: error.fbTraceId,
-        });
-        break;
-      }
-    }
-
-    const rows = page.data ?? [];
-    for (const row of rows) {
-      if (seenIds.has(row.id)) continue;
-      seenIds.add(row.id);
-      results.push(unavailable ? { ...row, detailsUnavailable: true } : row);
-      if (results.length === 50) return results;
-    }
-    if (!page.paging?.next || rows.length === 0) return results;
-    const nextAfter = page.paging.cursors?.after;
-    if (!nextAfter || seenCursors.has(nextAfter)) {
-      throw new Error("Instagram conversation pagination did not advance");
-    }
-    seenCursors.add(nextAfter);
-    after = nextAfter;
+  for (let pages = 0; pages < 100; pages++) {
+    const { page, limit, unavailable } = await readAroundBrokenConversation(
+      readPage,
+      { limit: Math.min(pageSize, 50 - found.size), after }
+    );
+    const rows = (page.data ?? []).filter((row) => !found.has(row.id));
+    for (const row of rows.slice(0, 50 - found.size))
+      found.set(row.id, unavailable ? { ...row, detailsUnavailable: true } : row);
+    after = found.size === 50 ? undefined : nextCursor(page, seenCursors);
+    if (!after) return [...found.values()];
     // Stay small around failures; grow back towards the normal page size after
     // successful expansions. Consecutive bad entries cost two reads each.
     pageSize = unavailable ? 1 : Math.min(50, limit * 2);
   }
   throw new Error("Instagram conversation pagination exceeded its safety limit");
+}
+
+function nextCursor(page: ConversationPage, seen: Set<string>) {
+  if (!page.paging?.next || !page.data?.length) return undefined;
+  const after = page.paging.cursors?.after;
+  if (!after || seen.has(after)) {
+    throw new Error("Instagram conversation pagination did not advance");
+  }
+  seen.add(after);
+  return after;
+}
+
+export async function getConversations(
+  accessToken: string,
+  igUserId: string
+): Promise<InstagramConversation[]> {
+  return collectConversations(async ({ limit, after, details }) => {
+    // Never follow Meta's next URL: rebuild on our trusted host and carry the
+    // token separately. A messages.paging cursor must never advance this list.
+    const url = new URL(`${instagramGraphBase()}/${igUserId}/conversations`);
+    url.searchParams.set("platform", "instagram");
+    url.searchParams.set(
+      "fields",
+      details
+        ? "participants,updated_time,messages.limit(1){message,from,created_time}"
+        : "id,updated_time"
+    );
+    url.searchParams.set("limit", String(limit));
+    if (after) url.searchParams.set("after", after);
+    return handleResponse<ConversationPage>(
+      await fetch(url.toString(), {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(10_000),
+      })
+    );
+  });
 }
 
 /**

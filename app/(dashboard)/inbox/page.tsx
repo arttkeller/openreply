@@ -37,6 +37,15 @@ function formatTime(iso: string | null, locale: Locale): string {
     : d.toLocaleDateString(locale, { month: "short", day: "numeric" });
 }
 
+function sendErrorText(
+  { error, unconfirmed }: { error?: string; unconfirmed?: boolean },
+  t: ReturnType<typeof useI18n>["t"]
+): string {
+  if (unconfirmed)
+    return t("Delivery not confirmed. Check the conversation on Instagram before sending again.");
+  return error ?? t("Failed to send message");
+}
+
 export default function InboxPage() {
   const { t, locale } = useI18n();
   const [accounts, setAccounts] = useState<AccountOption[]>([]);
@@ -244,7 +253,7 @@ export default function InboxPage() {
         // Roll the optimistic message back and restore the draft so it's not lost.
         setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
         setDraft(text);
-        setSendError(data.error ?? t("Failed to send message"));
+        setSendError(sendErrorText(data, t));
       }
     } catch {
       setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));

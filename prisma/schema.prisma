@@ -76,6 +76,7 @@ model Workspace {
   dmsSentThisPeriod Int      @default(0)
 
   zernioConnection  ZernioConnection?
+  connectConnection ConnectConnection?
   members           WorkspaceMember[]
   invitations       WorkspaceInvitation[]
   instagramAccounts InstagramAccount[]
@@ -133,6 +134,8 @@ model InstagramAccount {
   name              String?
   provider          InstagramProvider @default(META)
   zernioAccountId   String?
+  /// Id of the account in Connect (app-scoped). instagramId stays the professional id.
+  connectAccountId  String?
   accessToken       String
   tokenExpiresAt    DateTime?
   webhookSubscribed Boolean  @default(false)
@@ -401,6 +404,7 @@ enum OperationalEventLevel {
 enum InstagramProvider {
   META
   ZERNIO
+  CONNECT
 }
 
 model ZernioConnection {
@@ -409,6 +413,16 @@ model ZernioConnection {
   profileId      String?
   webhookId      String?
   webhookSecret  String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model ConnectConnection {
+  workspaceId    String @id
+  apiKey         String
+  /// Arrives with the first login through Connect.
+  webhookSecret  String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)

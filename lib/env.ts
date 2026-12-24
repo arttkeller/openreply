@@ -50,6 +50,10 @@ export function getMetaGraphApiVersion(): string {
   return process.env.META_GRAPH_API_VERSION ?? "v25.0";
 }
 
+export function getConnectApiUrl(): string {
+  return process.env.CONNECT_API_URL || "https://connect.blackai.dev";
+}
+
 /**
  * The public demo, and the only host where sign-in is blocked. This repo is
  * something other people clone and deploy; a self-hoster's own domain must

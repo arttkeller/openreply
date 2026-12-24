@@ -83,6 +83,7 @@ interface WebhookEntry {
       is_deleted?: boolean;
       is_unsupported?: boolean;
       attachments?: Array<{ type?: string }>;
+      reply_to?: { story?: { id?: string; url?: string } };
     };
   }>;
 }
