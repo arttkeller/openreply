@@ -137,6 +137,68 @@ describe.skipIf(!databaseUrl)("revenue screens on a real Postgres", () => {
     expect(screen).toContain("Post 2|");
   });
 
+  describe("Meta ads", () => {
+    const ads = { source: "META_ADS" };
+    beforeAll(async () => {
+      await state.db.content.createMany({
+        data: ["ad-relogio", "ad-caro"].map((key) => ({ id: key, funnelId: "shop", source: "META_ADS" as const, key, title: key })),
+      });
+      const origin = { firstSource: "META_ADS" as const, firstContentId: "ad-relogio", lastSource: "META_ADS" as const, lastContentId: "ad-relogio" };
+      const sale = { funnelId: "shop", currency: "USD", occurredAt: NOON, ...origin };
+      await state.db.conversion.createMany({
+        data: [
+          ...["ana", "bia"].map((externalId) => ({ ...sale, type: "LEAD" as const, provider: "site", externalId })),
+          { ...sale, type: "PURCHASE", provider: "stripe", externalId: "ana", amountCents: 4700 },
+        ],
+      });
+    });
+    afterAll(async () => {
+      await state.db.conversion.deleteMany({ where: { firstSource: "META_ADS" } });
+      await state.db.content.deleteMany({ where: { source: "META_ADS" } });
+    });
+
+    it("shows the revenue of each ad, and leaves the spend blank, before the access", async () => {
+      const screen = await open(ContentPage, ads);
+      expect(screen).toContain("ad-relogio|Top earner|$47.00|");
+      expect(screen).toContain("|Spend|—|Cost per signup|—|Cost per customer|—|Return|—|");
+      expect(screen).toContain("The spend of the ads is not connected yet.");
+      expect(screen).not.toContain("Post 0|Top earner");
+      expect(await open(SourcesPage, ads)).toContain("The spend of the ads is not connected yet.");
+      // Only who asks for the ads reads about them.
+      expect(await open(ContentPage)).not.toContain("not connected yet");
+    });
+
+    it("tells what each ad cost and gave back, and the totals on the card of the source", async () => {
+      const spent = { funnelId: "shop", date: new Date("2026-12-20"), impressions: 4000, clicks: 9 };
+      await state.db.adMetric.createMany({
+        data: [
+          { ...spent, adId: "1", contentId: "ad-relogio", spendCents: 2000 },
+          { ...spent, adId: "2", contentId: "ad-caro", spendCents: 3000 },
+        ],
+      });
+      await state.db.funnel.update({ where: { id: "shop" }, data: { adsToken: "x", lastAdsReadAt: new Date("2026-12-24T05:00:00Z") } });
+      const content = await open(ContentPage, ads);
+      expect(content).toContain("|Spend|$50.00|Cost per signup|$25.00|Cost per customer|$50.00|Return|0.94x|");
+      expect(content).toMatch(/ad-relogio\|Top earner\|(?:Hidden gem\|)?\$47\.00\|[^|]+\|\$20\.00\|\$10\.00\|\$20\.00\|2\.35x\|/);
+      expect(content).toMatch(/ad-caro\|\$0\.00\|0%\|\$30\.00\|—\|—\|0x\|/);
+      expect(content).toContain("The spend goes up to Dec 23.");
+      expect(content).not.toContain("Views count only");
+      const card = await open(SourcesPage, ads);
+      expect(card).toContain("Spend|$50.00|Cost per signup|$25.00|Cost per customer|$50.00|Return|0.94x|");
+      expect(card).toContain("Impressions|8,000|");
+      // The other sources have no spend to show.
+      expect(await open(SourcesPage, { source: "INSTAGRAM" })).not.toContain("Cost per signup");
+    });
+  });
+
+  it("filters the contents by source, with the totals of it", async () => {
+    const screen = await open(ContentPage, { source: "INSTAGRAM" });
+    expect(screen).toContain("|All|Instagram|");
+    expect(screen).toContain("Post 0|");
+    // A source without contents opens everything.
+    expect(await open(ContentPage, { source: "YOUTUBE" })).toContain("Post 0|");
+  });
+
   it("compares one day with the day before", async () => {
     const day = { from: "2026-12-20", to: "2026-12-20" };
     const sale = { funnelId: "shop", type: "RENEWAL" as const, provider: "stripe", currency: "USD", firstSource: "INSTAGRAM" as const, lastSource: "INSTAGRAM" as const };

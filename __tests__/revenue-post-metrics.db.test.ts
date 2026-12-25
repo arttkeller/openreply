@@ -184,8 +184,8 @@ describe.skipIf(!databaseUrl)("daily post metrics on a real Postgres", () => {
     });
     const click = { workspaceId: "workspace", automationId: "campaign", instagramAccountId: "shop", trackedLinkId: "link", createdAt: new Date("2026-12-20T00:00:00Z") };
     await state.db.linkClick.createMany({ data: [{ ...click, mediaId: "11" }, { ...click, mediaId: "quiet", isBot: true }] });
-    const sold = await findOrCreateContent("funnel-shop", { source: "INSTAGRAM", channel: "dm", key: "ig-12" });
-    const before = await findOrCreateContent("funnel-shop", { source: "INSTAGRAM", channel: "dm", key: "ig-13" });
+    const { id: sold } = await findOrCreateContent("funnel-shop", { source: "INSTAGRAM", channel: "dm", key: "ig-12" });
+    const { id: before } = await findOrCreateContent("funnel-shop", { source: "INSTAGRAM", channel: "dm", key: "ig-13" });
     const sale = { funnelId: "funnel-shop", type: "PURCHASE" as const, provider: "stripe", currency: "BRL", firstSource: "DIRECT" as const, lastSource: "INSTAGRAM" as const };
     await state.db.conversion.createMany({
       data: [
@@ -206,7 +206,7 @@ describe.skipIf(!databaseUrl)("daily post metrics on a real Postgres", () => {
     const [kept] = await contents();
 
     // The account moved to another app, and a sale named the post by its new id.
-    const copy = await findOrCreateContent("funnel-shop", { source: "INSTAGRAM", channel: "dm", key: "ig-200" });
+    const { id: copy } = await findOrCreateContent("funnel-shop", { source: "INSTAGRAM", channel: "dm", key: "ig-200" });
     expect(copy).not.toBe(kept.id);
     const origins = { firstSource: "INSTAGRAM" as const, firstContentId: copy, lastSource: "INSTAGRAM" as const, lastContentId: copy };
     await state.db.contact.create({ data: { id: "maria", funnelId: "funnel-shop", externalId: "usr-1", ...origins } });
@@ -235,6 +235,6 @@ describe.skipIf(!databaseUrl)("daily post metrics on a real Postgres", () => {
     expect(await state.db.contact.findUnique({ where: { id: "maria" } })).toMatchObject(moved);
     expect(await state.db.conversion.findUnique({ where: { id: "sale" } })).toMatchObject(moved);
     expect(await state.db.visit.findUnique({ where: { id: "arrival" } })).toMatchObject({ contentId: kept.id });
-    expect(await findOrCreateContent("funnel-shop", { source: "INSTAGRAM", channel: "dm", key: "ig-200" })).toBe(kept.id);
+    expect((await findOrCreateContent("funnel-shop", { source: "INSTAGRAM", channel: "dm", key: "ig-200" })).id).toBe(kept.id);
   });
 });

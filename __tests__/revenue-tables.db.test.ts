@@ -18,8 +18,8 @@ const POST = "18005743815103254";
 
 describe.skipIf(!databaseUrl)("revenue tables on a real Postgres", () => {
   let drop: () => Promise<void>;
-  const content = (utmContent: string) =>
-    findOrCreateContent("funnel", resolveOrigin({ content: utmContent })!);
+  const content = async (utmContent: string) =>
+    (await findOrCreateContent("funnel", resolveOrigin({ content: utmContent })!)).id;
 
   beforeAll(async () => {
     const database = await createTestDatabase("revenue_tables");
@@ -61,7 +61,7 @@ describe.skipIf(!databaseUrl)("revenue tables on a real Postgres", () => {
     expect(await content("ig-17900000000000001")).toBe(original);
     // A paid link to the same post is another content, or the two would mix.
     const paid = resolveOrigin({ medium: "paid", content: `ig-${POST}` })!;
-    expect(await findOrCreateContent("funnel", paid)).not.toBe(original);
+    expect((await findOrCreateContent("funnel", paid)).id).not.toBe(original);
     expect(await content(`ig-${POST}`)).toBe(original);
   });
 

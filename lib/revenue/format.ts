@@ -4,7 +4,11 @@ const NONE = "—";
 const TIME_ZONE = "America/Sao_Paulo";
 type Value = number | null;
 
-/** Stripe counts in the smallest unit, and some currencies have no cents. */
+/** How many of the smallest unit make one: some currencies have no cents. */
+export const unitsOf = (currency: string) =>
+  10 ** (new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2);
+
+/** Every amount is in the smallest unit of the currency, as Stripe counts. */
 export function formatMoney(
   amount: Value,
   currency: string,
@@ -12,9 +16,7 @@ export function formatMoney(
   options: Intl.NumberFormatOptions = {}
 ) {
   if (amount === null) return NONE;
-  const money = { style: "currency", currency } as const;
-  const { maximumFractionDigits = 2 } = new Intl.NumberFormat(locale, money).resolvedOptions();
-  return new Intl.NumberFormat(locale, { ...money, ...options }).format(amount / 10 ** maximumFractionDigits);
+  return new Intl.NumberFormat(locale, { style: "currency", currency, ...options }).format(amount / unitsOf(currency));
 }
 
 export const formatCount = (value: Value, locale: Locale) =>
@@ -33,6 +35,10 @@ export const formatPercent = (value: Value, locale: Locale) =>
 
 export const formatDecimal = (value: Value, locale: Locale) =>
   value === null ? NONE : new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value);
+
+/** How many times the money came back. */
+export const formatRatio = (value: Value, locale: Locale) =>
+  value === null ? NONE : `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value)}x`;
 
 /** A day written as YYYY-MM-DD. */
 export const formatDay = (day: string, locale: Locale) =>

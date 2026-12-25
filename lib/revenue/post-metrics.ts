@@ -9,7 +9,7 @@ import {
   type InstagramMediaInsights,
 } from "@/lib/instagram/provider";
 import { recordAccountFailure } from "@/lib/ops/account-failure";
-import { findOrCreateContent } from "@/lib/revenue/content";
+import { findOrCreateContent, joinContents } from "@/lib/revenue/content";
 import { brasiliaDay } from "@/lib/revenue/period";
 import { mapWithConcurrency } from "@/lib/utils/map-with-concurrency";
 
@@ -43,35 +43,6 @@ async function findActivePosts(funnelId: string, instagramAccountId: string, sin
   ]);
 }
 
-/** Moves everything that points to `copy` and deletes it. */
-function joinContents(kept: string, copy: string) {
-  return [
-    // A sale arriving now waits for this lock, fails and is sent again.
-    prisma.$queryRaw`SELECT 1 FROM "Content" WHERE id = ${copy} FOR UPDATE`,
-    prisma.contact.updateMany({ where: { firstContentId: copy }, data: { firstContentId: kept } }),
-    prisma.contact.updateMany({ where: { lastContentId: copy }, data: { lastContentId: kept } }),
-    prisma.conversion.updateMany({ where: { firstContentId: copy }, data: { firstContentId: kept } }),
-    prisma.conversion.updateMany({ where: { lastContentId: copy }, data: { lastContentId: kept } }),
-    prisma.visit.updateMany({ where: { contentId: copy }, data: { contentId: kept } }),
-    // GREATEST ignores nulls: only a number replaces "not reported".
-    prisma.$executeRaw`
-      INSERT INTO "ContentMetric" AS kept
-        ("contentId", date, views, reach, likes, comments, saved, shares, clicks, "spendCents")
-      SELECT ${kept}, date, views, reach, likes, comments, saved, shares, clicks, "spendCents"
-        FROM "ContentMetric" WHERE "contentId" = ${copy}
-      ON CONFLICT ("contentId", date) DO UPDATE SET
-        views = GREATEST(kept.views, EXCLUDED.views),
-        reach = GREATEST(kept.reach, EXCLUDED.reach),
-        likes = GREATEST(kept.likes, EXCLUDED.likes),
-        comments = GREATEST(kept.comments, EXCLUDED.comments),
-        saved = GREATEST(kept.saved, EXCLUDED.saved),
-        shares = GREATEST(kept.shares, EXCLUDED.shares),
-        clicks = GREATEST(kept.clicks, EXCLUDED.clicks),
-        "spendCents" = GREATEST(kept."spendCents", EXCLUDED."spendCents")`,
-    prisma.content.delete({ where: { id: copy } }),
-  ];
-}
-
 /** The content of a post, up to date. The address tells a post whose id changed. */
 async function saveContent(funnelId: string, post: InstagramMedia): Promise<string> {
   const { id: postId, permalink } = post;
@@ -86,9 +57,9 @@ async function saveContent(funnelId: string, post: InstagramMedia): Promise<stri
   });
   const [kept, ...copies] = same.length
     ? same.map(({ id }) => id)
-    : [await findOrCreateContent(funnelId, { source: "INSTAGRAM", channel: "dm", key: `ig-${postId}` })];
+    : [(await findOrCreateContent(funnelId, { source: "INSTAGRAM", channel: "dm", key: `ig-${postId}` })).id];
   await prisma.$transaction([
-    ...copies.flatMap((copy) => joinContents(kept, copy)),
+    ...copies.flatMap((copy) => joinContents({ id: kept, source: "INSTAGRAM" }, copy)),
     prisma.content.update({
       where: { id: kept },
       data: {

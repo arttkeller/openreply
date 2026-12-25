@@ -78,6 +78,8 @@ instance they simply never run — and none of them fails loudly:
   retains for ~30 days.
 - **`snapshot-content`** records the views of each post at the end of the day.
   Instagram only tells the current total, so a day without it is lost.
+  It also reads what each Meta ad spent, for the businesses with a token in
+  Settings. Those numbers are read again for 28 days, so a lost day comes back.
 - **`delete-expired`** deletes what passed the terms of the privacy policy.
 
 **Fix:** run `scripts/cron.sh` as a fourth service, from the same image as the

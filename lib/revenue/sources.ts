@@ -25,10 +25,10 @@ export function groupRows(
   directArrivals: number | null = null
 ): Group[] {
   const moved = [
-    ...rows.map((row) => ({ key: KEY_OF[by](row), activity: row as Activity })),
-    { key: "DIRECT", activity: { views: null, comments: null, directs: null, clicks: directArrivals } },
+    ...rows.map((row) => ({ key: KEY_OF[by](row), activity: addActivity([row]) })),
+    { key: "DIRECT", activity: { views: null, comments: null, directs: null, clicks: directArrivals, spendCents: null } },
   ];
-  const active = moved.filter(({ activity: { views, comments, directs, clicks } }) => views || comments || directs || clicks);
+  const active = moved.filter(({ activity }) => Object.values(activity).some(Boolean));
   const known = new Map(sums.map(({ key, ...sum }) => [String(key), sum]));
   const calls = rows.some((row) => row.calls !== null) ? 0 : null;
   return [...new Set([...known.keys(), ...active.map(({ key }) => key)])]
@@ -38,7 +38,8 @@ export function groupRows(
         key,
         sums: known.get(key) ?? { ...NO_SUMS, calls },
         activity: addActivity(activities),
-        clicksOfDirects: addActivity(activities.filter(({ directs }) => directs !== null)).clicks,
+        clicksOfDirects:
+          key === "META_ADS" ? null : addActivity(activities.filter(({ directs }) => directs !== null)).clicks,
       };
     })
     .sort((a, b) => b.sums.revenueCents - a.sums.revenueCents || b.sums.leads - a.sums.leads);

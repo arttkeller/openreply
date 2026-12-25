@@ -21,7 +21,10 @@ export type Sums = {
   customers: number;
 };
 /** Null is what nobody measured, never the same as 0. */
-export type Activity = Record<"views" | "comments" | "directs" | "clicks", number | null>;
+export type Activity = Record<"views" | "comments" | "directs" | "clicks", number | null> & {
+  /** Only ads have it. Their views are the impressions. */
+  spendCents: number | null;
+};
 export type ContentRow = Sums &
   Activity & {
     /** Null for everything that arrived without a content. */
@@ -90,23 +93,30 @@ const readMetrics = (scope: Scope) =>
     GROUP BY c.id
     HAVING MAX(m.date) >= ${scope.from}::date`;
 
+const readAds = ({ funnelId, from, to }: Scope) =>
+  prisma.$queryRaw<{ id: string; views: number; spendCents: number }[]>`
+    SELECT "contentId" AS id, SUM(impressions)::float8 AS views, SUM("spendCents")::float8 AS "spendCents"
+    FROM "AdMetric" WHERE "funnelId" = ${funnelId} AND date BETWEEN ${from}::date AND ${to}::date
+    GROUP BY 1`;
+
 /** Rows of "DmLog" or "LinkClick" by content. Null is a post not in the list. */
 const countByPost = (scope: Scope, count: Prisma.Sql, table: Prisma.Sql, where: Prisma.Sql) =>
   prisma.$queryRaw<{ id: string | null; count: number }[]>`
     SELECT c.id, ${count}::int AS count
     FROM ${table} x
-    LEFT JOIN "Content" c ON c."funnelId" = ${scope.funnelId} AND c.source = 'INSTAGRAM'
-      AND (x."mediaId" = ANY(c."externalIds") OR (x."mediaId" IS NULL AND c.key = ${NO_POST_KEY}))
+    LEFT JOIN "Content" c ON c."funnelId" = ${scope.funnelId} AND (x."mediaId" = ANY(c."externalIds")
+      OR (x."mediaId" IS NULL AND c.source = 'INSTAGRAM' AND c.key = ${NO_POST_KEY}))
     WHERE x."instagramAccountId" = ${scope.accountId} AND ${where} AND ${inPeriod(sql`x."createdAt"`, scope)}
     GROUP BY 1`;
 
 /** Every content that moved in the period, and one more row for what arrived
  * without a content. The rows add up to the totals of `sumConversions`. */
 export async function reportContents(scope: Scope): Promise<ContentRow[]> {
-  const [sums, [total], metrics, directs, clicks, arrivals, since] = await Promise.all([
+  const [sums, [total], metrics, ads, directs, clicks, arrivals, since] = await Promise.all([
     sumConversions(scope, "content"),
     sumConversions(scope, "total"),
     readMetrics(scope),
+    readAds(scope),
     // The button of the opening message logs a second row for the same Direct.
     countByPost(scope, sql`COUNT(*)`, sql`"DmLog"`, sql`x.status = 'SENT' AND x."commentId" NOT LIKE 'reveal:%'`),
     // The same person of countUniqueClicks (lib/tracking/analytics.ts).
@@ -121,7 +131,7 @@ export async function reportContents(scope: Scope): Promise<ContentRow[]> {
   ]);
   const byId = {
     sums: new Map(sums.map(({ key, ...row }) => [key, row])),
-    metrics: new Map<string | null, Partial<Activity>>(metrics.map((row) => [row.id, row])),
+    metrics: new Map<string | null, Partial<Activity>>([...metrics, ...ads].map((row) => [row.id, row])),
     directs: new Map(directs.map(({ id, count }) => [id, count])),
     clicks: new Map(clicks.map(({ id, count }) => [id, count])),
     // Without a content nobody clicked a link: see countDirectArrivals.
@@ -141,9 +151,10 @@ export async function reportContents(scope: Scope): Promise<ContentRow[]> {
     ...NO_SUMS,
     calls,
     ...byId.sums.get(id),
-    ...{ views: null, comments: null, ...byId.metrics.get(id) },
+    ...{ views: null, comments: null, spendCents: null, ...byId.metrics.get(id) },
     directs: isDirect ? (byId.directs.get(id) ?? 0) : null,
-    clicks: isDirect ? (byId.clicks.get(id) ?? 0) : arrivalsOf(id, content),
+    // Few people of an ad comment. All of them arrive on the site.
+    clicks: isDirect && content?.source !== "META_ADS" ? (byId.clicks.get(id) ?? 0) : arrivalsOf(id, content),
     content,
   });
   return [
@@ -191,5 +202,11 @@ export function addActivity(rows: Activity[]): Activity {
     const known = rows.map((row) => row[key]).filter((value) => value !== null);
     return known.length ? known.reduce((sum, value) => sum + value, 0) : null;
   };
-  return { views: add("views"), comments: add("comments"), directs: add("directs"), clicks: add("clicks") };
+  return {
+    views: add("views"),
+    comments: add("comments"),
+    directs: add("directs"),
+    clicks: add("clicks"),
+    spendCents: add("spendCents"),
+  };
 }

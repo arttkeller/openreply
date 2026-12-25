@@ -90,9 +90,12 @@ describe.skipIf(!databaseUrl)("funnel settings on a real Postgres", () => {
         instagramAccountId: "account",
         currency: "BRL",
         stripeProductIds: ["prod_a1", "prod_b2"],
+        adsAccountId: null,
         hasStripeSecret: false,
+        hasAdsToken: false,
         lastSiteEventAt: null,
         lastStripeEventAt: null,
+        lastAdsReadAt: null,
         lastVisitOn: null,
       },
     ]);

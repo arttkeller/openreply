@@ -5,14 +5,14 @@ import { rankContents } from "@/lib/revenue/ranking";
 import { reportContents, sumConversions } from "@/lib/revenue/report";
 import { groupRows, type Group } from "@/lib/revenue/sources";
 import { readView, type Query } from "@/lib/revenue/view";
+import { AdCosts, ADS } from "../ads";
 import { ContentTable } from "../content-table";
-import { QuerySegments, RevenueHeader } from "../controls";
+import { ALL_SOURCES, RevenueHeader, SourceTabs } from "../controls";
 import { CountedSince } from "../counted-since";
 import { NoFunnel } from "../no-funnel";
 import { OtherCurrencies } from "../other-currencies";
 import { SourceCard } from "./source-card";
 
-const ALL = "all";
 const INSTAGRAM = "INSTAGRAM";
 
 export default async function SourcesPage({ searchParams }: { searchParams: Query }) {
@@ -30,7 +30,7 @@ export default async function SourcesPage({ searchParams }: { searchParams: Quer
   ]);
   const sources = groupRows("source", rows, bySource, directArrivals);
   const chosen = sources.find(({ key }) => key === query.source);
-  const tab = chosen?.key ?? ALL;
+  const tab = chosen?.key ?? ALL_SOURCES;
   const contents = rankContents(rows, total.customers).rows.filter(({ content }) => content?.source === tab);
   const shared = { total: total.revenueCents, currency: scope.currency, days: daysIn(scope) };
 
@@ -41,12 +41,7 @@ export default async function SourcesPage({ searchParams }: { searchParams: Quer
       {sources.length === 0 ? (
         <p className="panel rounded p-8 text-center text-sm text-muted">{t("Nothing happened in this period.")}</p>
       ) : (
-        <QuerySegments
-          name="source"
-          label={t("Source")}
-          options={[{ value: ALL, label: t("All") }, ...sources.map(({ key }) => ({ value: key, label: label(key) }))]}
-          value={tab}
-        />
+        <SourceTabs sources={sources.map(({ key }) => key)} value={tab} />
       )}
       <OtherCurrencies scope={scope} />
       <div className={`grid gap-4 ${chosen ? "" : "lg:grid-cols-2"}`}>
@@ -54,14 +49,17 @@ export default async function SourcesPage({ searchParams }: { searchParams: Quer
           <SourceCard
             key={key}
             title={label(key)}
+            isAds={key === ADS}
             before={earlier.find((source) => source.key === key)?.revenueCents}
             {...group}
             {...shared}
-          />
+          >
+            {key === ADS && <AdCosts scope={scope} {...group} />}
+          </SourceCard>
         ))}
       </div>
       {tab === INSTAGRAM && <InstagramPlaces groups={groupRows("channel", rows, byChannel)} {...shared} />}
-      {contents.length > 0 && <ContentTable rows={contents} currency={scope.currency} />}
+      {contents.length > 0 && <ContentTable rows={contents} currency={scope.currency} isAds={tab === ADS} />}
       <p className="text-xs text-muted">
         {t("Another tool can show other numbers for the same sale: each one picks the visit that gets the credit in its own way.")}
       </p>

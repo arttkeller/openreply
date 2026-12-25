@@ -67,14 +67,15 @@ export async function recordVisit({ funnelId, site, ip }: Sender, rawBody: strin
   // Coming back from paying is not an arrival.
   if (isTestVisit(utm) || /(^|\.)stripe\.com$/.test(referrer ?? "")) return;
   const origin = resolveOrigin(utm);
+  const content = origin && (await contentOf(funnelId, origin));
   await prisma.visit.createMany({
     data: {
       id,
       funnelId,
       date: new Date(`${brasiliaDay(Date.now())}T00:00:00Z`),
       path,
-      source: origin?.source ?? "DIRECT",
-      contentId: origin && (await contentOf(funnelId, origin)),
+      source: content?.source ?? origin?.source ?? "DIRECT",
+      contentId: content?.id,
       referrerHost: referrer,
     },
     // Told again to be tied to the person, or the two notices crossed.

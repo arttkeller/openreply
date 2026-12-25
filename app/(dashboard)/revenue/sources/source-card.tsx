@@ -1,24 +1,37 @@
+import type { ReactNode } from "react";
 import { getI18n } from "@/lib/i18n/server";
 import { formatCount, formatMoney, formatPercent } from "@/lib/revenue/format";
 import type { Group } from "@/lib/revenue/sources";
 
 type SourceCardProps = Omit<Group, "key"> & {
   title: string;
+  isAds?: boolean;
   /** The revenue of all the sources together. */
   total: number;
   currency: string;
   /** What it made in the `days` right before. */
   before?: number;
   days: number;
+  children?: ReactNode;
 };
 
-export async function SourceCard({ title, sums, activity, clicksOfDirects, total, currency, before = 0, days }: SourceCardProps) {
+export async function SourceCard({
+  title,
+  isAds,
+  sums,
+  activity,
+  clicksOfDirects,
+  total,
+  currency,
+  before = 0,
+  days,
+  children,
+}: SourceCardProps) {
   const { t, locale } = await getI18n();
-  const change = before > 0 ? (sums.revenueCents - before) / before : null;
   const steps: { name: string; count: number | null; fromBefore?: number | null }[] = [
-    { name: t("Views"), count: activity.views },
-    // Only the campaigns of Instagram send Directs.
-    ...(activity.directs === null ? [] : [{ name: t("Directs sent"), count: activity.directs }]),
+    { name: isAds ? t("Impressions") : t("Views"), count: activity.views },
+    // Only the campaigns of Instagram send Directs. Who clicks an ad gets none.
+    ...(isAds || activity.directs === null ? [] : [{ name: t("Directs sent"), count: activity.directs }]),
     // Who came by the bio did not get a Direct before.
     { name: t("Clicks"), count: activity.clicks, fromBefore: clicksOfDirects ?? activity.clicks },
     { name: t("Signups"), count: sums.leads },
@@ -39,18 +52,9 @@ export async function SourceCard({ title, sums, activity, clicksOfDirects, total
       <p className="mt-1 text-2xl font-semibold">{formatMoney(sums.revenueCents, currency, locale)}</p>
       <p className="mt-1 text-sm text-muted">
         {t("{share} of the total", { share: formatPercent(total > 0 ? sums.revenueCents / total : null, locale) })}
-        {change !== null && (
-          <>
-            {" · "}
-            <span className={change >= 0 ? "text-success" : "text-error"}>
-              {t(days === 1 ? "{change} against the day before" : "{change} against the {count} days before", {
-                change: `${change > 0 ? "+" : ""}${formatPercent(change, locale)}`,
-                count: days,
-              })}
-            </span>
-          </>
-        )}
+        {before > 0 && <Change of={(sums.revenueCents - before) / before} days={days} />}
       </p>
+      {children}
       <table className="mt-4 w-full text-sm">
         <thead>
           <tr className="border-b border-border text-xs text-muted">
@@ -70,5 +74,20 @@ export async function SourceCard({ title, sums, activity, clicksOfDirects, total
         </tbody>
       </table>
     </section>
+  );
+}
+
+async function Change({ of: change, days }: { of: number; days: number }) {
+  const { t, locale } = await getI18n();
+  return (
+    <>
+      {" · "}
+      <span className={change >= 0 ? "text-success" : "text-error"}>
+        {t(days === 1 ? "{change} against the day before" : "{change} against the {count} days before", {
+          change: `${change > 0 ? "+" : ""}${formatPercent(change, locale)}`,
+          count: days,
+        })}
+      </span>
+    </>
   );
 }

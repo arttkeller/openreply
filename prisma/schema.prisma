@@ -486,8 +486,13 @@ model Funnel {
   /// Accounts of the site that left the measurement. Only their id is kept, so
   /// no later notice brings the person back.
   excludedContacts    String[]  @default([])
+  /// Number of the Meta ad account, without the act_ in front.
+  adsAccountId        String?
+  /// Encrypted with encryptToken. It only needs the ads_read permission.
+  adsToken            String?
   lastSiteEventAt     DateTime?
   lastStripeEventAt   DateTime?
+  lastAdsReadAt       DateTime?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
@@ -528,6 +533,7 @@ model Content {
   firstConversions Conversion[]    @relation("ConversionFirstContent")
   lastConversions  Conversion[]    @relation("ConversionLastContent")
   visits           Visit[]
+  adMetrics        AdMetric[]
 
   @@unique([funnelId, source, key])
 }
@@ -543,12 +549,30 @@ model ContentMetric {
   comments   Int?
   saved      Int?
   shares     Int?
+  /// Nothing writes these two: see AdMetric.
   clicks     Int?
   spendCents Int?
 
   content Content @relation(fields: [contentId], references: [id], onDelete: Cascade)
 
   @@id([contentId, date])
+}
+
+/// What a Meta ad did on one day. By ad and not by content: an ad can change its
+/// name, and two ads can share a content.
+model AdMetric {
+  funnelId    String
+  adId        String
+  date        DateTime @db.Date
+  contentId   String
+  spendCents  Int
+  impressions Int
+  clicks      Int
+
+  content Content @relation(fields: [contentId], references: [id], onDelete: Cascade)
+
+  @@id([funnelId, adId, date])
+  @@index([contentId])
 }
 
 model Contact {

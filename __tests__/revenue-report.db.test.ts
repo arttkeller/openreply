@@ -243,9 +243,31 @@ describe.skipIf(!databaseUrl)("revenue report on a real Postgres", () => {
     expect(await contentOf(null)).toMatchObject({ directs: 1, clicks: 0 });
   });
 
+  it("adds up what an ad spent and showed on each day of the period", async () => {
+    const spent = (date: string, spendCents: number, impressions: number) =>
+      ({ funnelId: FUNNEL, adId: "1", contentId: "ad", date: new Date(date), spendCents, impressions, clicks: 7 });
+    await state.db.adMetric.createMany({
+      data: [spent("2026-12-14", 900, 9000), spent("2026-12-15", 100, 1000), spent("2026-12-24", 250, 2000), spent("2026-12-25", 900, 9000)],
+    });
+    // Someone commented on the ad and got a Direct. The clicks of an ad are the
+    // arrivals on the site, or the person would count twice.
+    await state.db.content.update({ where: { id: "ad" }, data: { externalIds: ["77"] } });
+    await state.db.dmLog.create({
+      data: {
+        workspaceId: "workspace", automationId: "campaign", instagramAccountId: "account",
+        commenterId: "x", commentText: "", commentId: "x", mediaId: "77", status: "SENT", createdAt: NOON,
+      },
+    });
+    await state.db.linkClick.create({ data: click("77", { recipientHash: "x" }) });
+    await state.db.visit.create({ data: { funnelId: FUNNEL, date: new Date("2026-12-20"), path: "/", source: "META_ADS", contentId: "ad" } });
+    expect(await contentOf("ad")).toMatchObject({ spendCents: 350, views: 3000, directs: 1, clicks: 1 });
+    expect(await contentOf(null)).toBeUndefined();
+    expect(await contentOf("ad", { ...SCOPE, from: "2026-12-16", to: "2026-12-20" })).toMatchObject({ spendCents: null, views: null });
+  });
+
   it("does not make up Directs and clicks where they are not measured", async () => {
     await record(lead(from("META_ADS", "ad")), lead(from("INSTAGRAM", "bio")), lead(from("INSTAGRAM", "new")));
-    expect(await contentOf("ad")).toMatchObject({ views: null, directs: null, clicks: null, leads: 1 });
+    expect(await contentOf("ad")).toMatchObject({ views: null, directs: null, clicks: null, spendCents: null, leads: 1 });
     expect(await contentOf("bio")).toMatchObject({ directs: null, clicks: null });
     expect(await contentOf("new")).toMatchObject({ views: null, directs: 0, clicks: 0 });
   });

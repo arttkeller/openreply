@@ -16,12 +16,16 @@ type Funnel = {
   currency: string;
   stripeProductIds: string[];
   hasStripeSecret: boolean;
+  adsAccountId: string | null;
+  hasAdsToken: boolean;
   lastSiteEventAt: string | null;
   lastStripeEventAt: string | null;
+  lastAdsReadAt: string | null;
   /** YYYY-MM-DD: only the day of a visit is kept. */
   lastVisitOn: string | null;
 };
 type Save = (method: "POST" | "PATCH", body: object) => Promise<boolean>;
+type Failed = "load" | "save" | "ads";
 
 const LINK = "text-sm underline underline-offset-4 disabled:opacity-50";
 
@@ -67,7 +71,7 @@ export function RevenueFunnels({
 function useFunnels() {
   const [funnels, setFunnels] = useState<Funnel[] | null>(null);
   const [siteSecret, setSiteSecret] = useState<string | null>(null);
-  const [failed, setFailed] = useState<"load" | "save" | null>(null);
+  const [failed, setFailed] = useState<Failed | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(
@@ -87,7 +91,7 @@ function useFunnels() {
       await load();
       return true;
     } catch {
-      setFailed("save");
+      setFailed("ads" in body ? "ads" : "save");
       return false;
     } finally {
       setBusy(false);
@@ -115,7 +119,7 @@ function FunnelManager({ accounts }: { accounts: AccountOption[] }) {
   );
 }
 
-function Failure({ of }: { of: "load" | "save" }) {
+function Failure({ of }: { of: Failed }) {
   const { t } = useI18n();
   if (of === "load") return <p role="alert">{t("Could not load connection.")}</p>;
   return (
@@ -124,7 +128,9 @@ function Failure({ of }: { of: "load" | "save" }) {
       role="alert"
       className="rounded border border-error/20 bg-error/10 p-3 text-sm text-error"
     >
-      {t("That did not work. Check the site address, the product ids and the signing secret, and try again.")}
+      {of === "ads"
+        ? t("Meta did not let us read the spend, and nothing was saved. Check the number of the ad account, the access of the token to it and the currency of the account.")
+        : t("That did not work. Check the site address, the product ids and the signing secret, and try again.")}
     </p>
   );
 }
@@ -225,6 +231,7 @@ function SavedFunnel({
             date: funnel.lastVisitOn ? formatDay(funnel.lastVisitOn, locale) : t("never"),
           })}
         </li>
+        <li>{t("Last reading of the Meta ads: {date}", { date: date(funnel.lastAdsReadAt) })}</li>
       </ul>
       <Copyable label={t("Address for the signups")} value={address("ingest")} />
       <Copyable label={t("Address for Stripe")} value={address("stripe")} />
@@ -236,6 +243,12 @@ function SavedFunnel({
         saved={funnel.hasStripeSecret}
         busy={busy}
         onSave={(stripeWebhookSecret) => save("PATCH", { id, stripeWebhookSecret })}
+      />
+      <AdsForm
+        accountId={funnel.adsAccountId}
+        saved={funnel.hasAdsToken}
+        busy={busy}
+        onSave={(ads) => save("PATCH", { id, ads })}
       />
       <Collapsed title={t("Edit")}>
         <FunnelForm
@@ -315,6 +328,64 @@ function StripeSecretForm({
       </p>
       <button disabled={busy || !secret} className={PRIMARY}>
         {busy ? t("Saving…") : t("Save signing secret")}
+      </button>
+    </form>
+  );
+}
+
+function AdsForm({
+  accountId,
+  saved,
+  busy,
+  onSave,
+}: {
+  accountId: string | null;
+  saved: boolean;
+  busy: boolean;
+  onSave: (ads: { accountId: string; token: string }) => Promise<boolean>;
+}) {
+  const { t } = useI18n();
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const data = new FormData(form);
+        void onSave({ accountId: String(data.get("accountId")), token: String(data.get("token")) }).then(
+          (done) => done && form.reset()
+        );
+      }}
+    >
+      <Collapsed title={t("How to connect the spend of the Meta ads")}>
+        <ol className="list-decimal space-y-2 pl-5">
+          <li>{t("In the Meta Business settings, open System users and create one with Employee access.")}</li>
+          <li>{t("Click Assign assets. Give it View performance on the ad account and Test app on one of your apps.")}</li>
+          <li>{t("Click Generate token, choose that app, no expiry and only the ads_read permission.")}</li>
+          <li>{t("Copy the token and the number of the ad account to the fields below.")}</li>
+        </ol>
+      </Collapsed>
+      <Field label={t("Number of the Meta ad account")}>
+        <input
+          name="accountId"
+          inputMode="numeric"
+          pattern="\s*(act_)?[0-9]+\s*"
+          autoComplete="off"
+          defaultValue={accountId ?? ""}
+          required
+          className={INPUT}
+        />
+      </Field>
+      <Field label={t("Token that reads the ads")}>
+        <input name="token" type="password" autoComplete="off" required className={INPUT} />
+      </Field>
+      <p className="text-xs text-muted">
+        {saved
+          ? t("A token is already saved. Paste another one only to replace it.")
+          : t("It only reads. It is encrypted and never shown again.")}
+      </p>
+      <button disabled={busy} className={PRIMARY}>
+        {busy ? t("Saving…") : t("Connect the spend")}
       </button>
     </form>
   );

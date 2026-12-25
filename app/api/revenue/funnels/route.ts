@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/client";
 import { encryptToken } from "@/lib/meta/oauth";
+import { collectAds } from "@/lib/revenue/ads";
 import {
   ConnectionError,
   readBody,
@@ -28,6 +29,12 @@ const changeSchema = funnelSchema.partial().extend({
     .startsWith("whsec_", "The signing secret starts with whsec_.")
     .optional(),
   newSiteSecret: z.literal(true).optional(),
+  ads: z
+    .object({
+      accountId: z.string().trim().regex(/^(act_)?\d{1,25}$/, "The ad account is a number.").transform((id) => id.replace("act_", "")),
+      token: z.string().trim().min(1).max(1000),
+    })
+    .optional(),
 });
 
 const withFunnelManagement = (
@@ -37,6 +44,14 @@ const withFunnelManagement = (
     { name: "revenue", explain: ({ message }) => ({ error: message }) },
     handler
   );
+
+/** Meta tells if the token works, and the screens do not wait for the night. */
+async function readAds(workspaceId: string, id: string, { accountId, token }: { accountId: string; token: string }) {
+  const funnel = await prisma.funnel.findFirst({ where: { id, workspaceId }, include: { instagramAccount: true } });
+  if (!funnel) throw new ConnectionError("Funnel not found.", 404);
+  await collectAds(funnel, accountId, token);
+  return { adsAccountId: accountId, adsToken: encryptToken(token) };
+}
 
 const newSecret = () => randomBytes(32).toString("hex");
 
@@ -57,8 +72,11 @@ export const GET = withFunnelManagement(async ({ workspaceId }) => {
       currency: true,
       stripeProductIds: true,
       stripeWebhookSecret: true,
+      adsAccountId: true,
+      adsToken: true,
       lastSiteEventAt: true,
       lastStripeEventAt: true,
+      lastAdsReadAt: true,
     },
   });
   // Inside the query above, Prisma would read every arrival to keep one.
@@ -69,10 +87,11 @@ export const GET = withFunnelManagement(async ({ workspaceId }) => {
   );
   return NextResponse.json({
     success: true,
-    data: funnels.map(({ stripeWebhookSecret, ...funnel }, index) => ({
+    data: funnels.map(({ stripeWebhookSecret, adsToken, ...funnel }, index) => ({
       ...funnel,
       lastVisitOn: lastVisits[index]?.date.toISOString().slice(0, 10) ?? null,
       hasStripeSecret: Boolean(stripeWebhookSecret),
+      hasAdsToken: Boolean(adsToken),
     })),
   });
 });
@@ -90,16 +109,18 @@ export const POST = withFunnelManagement(async ({ workspaceId }, request) => {
 });
 
 export const PATCH = withFunnelManagement(async ({ workspaceId }, request) => {
-  const { id, stripeWebhookSecret, newSiteSecret, ...fields } = await readBody(
+  const { id, stripeWebhookSecret, newSiteSecret, ads, ...fields } = await readBody(
     request,
     changeSchema
   );
   await checkAccount(workspaceId, fields.instagramAccountId);
   const siteSecret = newSiteSecret && newSecret();
+  const adsFields = ads && (await readAds(workspaceId, id, ads));
   const { count } = await prisma.funnel.updateMany({
     where: { id, workspaceId },
     data: {
       ...fields,
+      ...adsFields,
       ...(stripeWebhookSecret && {
         stripeWebhookSecret: encryptToken(stripeWebhookSecret),
       }),

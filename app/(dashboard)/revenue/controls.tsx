@@ -59,9 +59,23 @@ function useSetQuery() {
   };
 }
 
-export function QuerySegments({ name, ...segments }: Omit<SegmentsProps, "onSelect"> & { name: string }) {
+function QuerySegments({ name, ...segments }: Omit<SegmentsProps, "onSelect"> & { name: string }) {
   const setQuery = useSetQuery();
   return <Segments {...segments} onSelect={(value) => setQuery({ [name]: value })} />;
+}
+
+export const ALL_SOURCES = "all";
+
+export function SourceTabs({ sources, value }: { sources: string[]; value: string }) {
+  const { t, label } = useI18n();
+  return (
+    <QuerySegments
+      name="source"
+      label={t("Source")}
+      options={[ALL_SOURCES, ...sources].map((source) => ({ value: source, label: label(source) }))}
+      value={value}
+    />
+  );
 }
 
 type BusinessProps = { funnels: { id: string; name: string }[]; funnelId: string };

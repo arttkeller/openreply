@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useI18n } from "@/lib/i18n/provider";
-import { formatCount, formatMoney, formatPercent } from "@/lib/revenue/format";
+import { formatCount, formatMoney, formatPercent, formatRatio } from "@/lib/revenue/format";
 import type { RankedRow } from "@/lib/revenue/ranking";
 import { FIELD } from "./controls";
 import { searchable, SortableTable, type Column } from "./sortable-table";
@@ -48,13 +48,23 @@ export function ContentTitle({ content }: Pick<RankedRow, "content">) {
   );
 }
 
-export function ContentTable({ rows, currency }: { rows: RankedRow[]; currency: string }) {
+type ContentTableProps = {
+  rows: RankedRow[];
+  currency: string;
+  /** Only ads in the rows: what they cost takes the place of the comments. */
+  isAds: boolean;
+};
+
+export function ContentTable({ rows, currency, isAds }: ContentTableProps) {
   const { t, label, locale } = useI18n();
   const [search, setSearch] = useState("");
   const titleOf = ({ content }: RankedRow) => content?.title ?? t("No origin");
   const sourceOf = ({ content }: RankedRow) =>
     content && [label(content.source), content.channel && label(content.channel)].filter(Boolean).join(" · ");
-  const found = rows.filter((row) => searchable(titleOf(row)).includes(searchable(search)));
+  const found = rows
+    .filter((row) => searchable(titleOf(row)).includes(searchable(search)))
+    // Among the ones that made the same, the one that spent the most comes first.
+    .sort((a, b) => (b.spendCents ?? 0) - (a.spendCents ?? 0));
 
   type NumberKey = { [K in keyof RankedRow]: RankedRow[K] extends number | null ? K : never }[keyof RankedRow];
   const number = (
@@ -87,18 +97,30 @@ export function ContentTable({ rows, currency }: { rows: RankedRow[]; currency: 
         </div>
       ),
     },
-    {
-      key: "source",
-      label: t("Source"),
-      isText: true,
-      value: sourceOf,
-      show: (row) => <span className="text-muted">{sourceOf(row) ?? "—"}</span>,
-    },
+    ...(isAds
+      ? []
+      : [
+          {
+            key: "source",
+            label: t("Source"),
+            isText: true,
+            value: sourceOf,
+            show: (row: RankedRow) => <span className="text-muted">{sourceOf(row) ?? "—"}</span>,
+          },
+        ]),
     number("revenueCents", t("Revenue"), money),
     number("share", t("% of total"), (value) => formatPercent(value, locale)),
+    ...(isAds
+      ? [
+          number("spendCents", t("Spend"), money),
+          number("leadCostCents", t("Cost per signup"), money),
+          number("customerCostCents", t("Cost per customer"), money),
+          number("returnRatio", t("Return"), (value) => formatRatio(value, locale)),
+        ]
+      : []),
     number("rpmCents", t("RPM"), money),
-    number("views", t("Views")),
-    number("comments", t("Comments")),
+    number("views", isAds ? t("Impressions") : t("Views")),
+    ...(isAds ? [] : [number("comments", t("Comments"))]),
     number("directs", t("Directs sent")),
     number("clicks", t("Clicks")),
     number("leads", t("Signups")),
@@ -124,8 +146,17 @@ export function ContentTable({ rows, currency }: { rows: RankedRow[]; currency: 
         empty={search ? t("No content has this title.") : t("Nothing happened in this period.")}
       />
       <ul className="space-y-1 text-xs text-muted">
-        <li>{t("Views count only what the post reached on its own. Instagram does not tell the ones that came from ads.")}</li>
-        <li>{t("RPM is the revenue for every 1,000 views.")}</li>
+        {isAds ? (
+          <>
+            <li>{t("Cost is the spend divided by the signups or by the customers. Return is the revenue divided by the spend.")}</li>
+            <li>{t("RPM is the revenue for every 1,000 impressions.")}</li>
+          </>
+        ) : (
+          <>
+            <li>{t("The views of a post count only what it reached on its own. The ones of an ad are the impressions that Meta tells.")}</li>
+            <li>{t("RPM is the revenue for every 1,000 views.")}</li>
+          </>
+        )}
         <li>{t("“No origin” gathers the signups and sales that came without a post or a link, and the Directs and clicks whose post is not known.")}</li>
         <li>{t("Clicks are people on the link of a Direct. For the other contents, they are arrivals on the site.")}</li>
         <li>{t("“—” means nobody measured it yet, which is not the same as zero.")}</li>

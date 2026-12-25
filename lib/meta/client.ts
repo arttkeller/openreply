@@ -4,9 +4,14 @@ function instagramGraphBase() {
   return `https://graph.instagram.com/${getMetaGraphApiVersion()}`;
 }
 
-function facebookGraphBase() {
-  return `https://graph.facebook.com/${getMetaGraphApiVersion()}`;
+function facebookGraphBase(version = getMetaGraphApiVersion()) {
+  return `https://graph.facebook.com/${version}`;
 }
+
+/** The version whose answers were checked. Meta retires the ones of the ads
+ * sooner than the others. */
+const ADS_API_VERSION = "v27.0";
+const ADS_TIMEOUT_MS = 30_000;
 
 export class MetaApiError extends Error {
   constructor(
@@ -142,6 +147,32 @@ async function handleResponse<T>(response: Response): Promise<T> {
   }
 
   return data as T;
+}
+
+/** Every page of a list of an ad account, as `<account>/insights`. */
+export async function readAdAccount<T>(
+  accessToken: string,
+  path: string,
+  params: Record<string, string>
+): Promise<T[]> {
+  const rows: T[] = [];
+  let after: string | undefined;
+  do {
+    const url = new URL(`${facebookGraphBase(ADS_API_VERSION)}/act_${path}`);
+    url.search = new URLSearchParams({ ...params, ...(after && { after }) }).toString();
+    const response = await fetch(url, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(ADS_TIMEOUT_MS),
+    });
+    const { data, paging } = await handleResponse<{
+      data: T[];
+      paging?: { next?: string; cursors?: { after?: string } };
+    }>(response);
+    rows.push(...data);
+    // The address in `next` carries the token, so only its cursor is used.
+    after = paging?.next && paging.cursors?.after;
+  } while (after);
+  return rows;
 }
 
 export async function sendPrivateReply(

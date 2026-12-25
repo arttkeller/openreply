@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatMoney } from "@/lib/revenue/format";
-import { rankContents } from "@/lib/revenue/ranking";
+import { costsOf, rankContents } from "@/lib/revenue/ranking";
 import type { ContentRow } from "@/lib/revenue/report";
 import { daysIn, periodBefore, readPeriod } from "@/lib/revenue/period";
 import { groupRows } from "@/lib/revenue/sources";
@@ -9,7 +9,7 @@ const row = (id: string | null, revenueCents: number, views: number | null = nul
   content: id
     ? { id, source: "INSTAGRAM", channel: "dm", title: id, thumbnailUrl: null, permalink: null }
     : null,
-  revenueCents, views, leads: 0, calls: null, customers: 0, comments: null, directs: null, clicks: null,
+  revenueCents, views, leads: 0, calls: null, customers: 0, comments: null, directs: null, clicks: null, spendCents: null,
 });
 const badges = ({ rows }: ReturnType<typeof rankContents>, badge: "isTop" | "isGem") =>
   rows.filter((ranked) => ranked[badge]).map(({ content }) => content?.id);
@@ -69,7 +69,7 @@ describe("groups of the sources", () => {
     const groups = groupRows("source", rows, [sum("DIRECT", 300), sum("META_ADS", 900)]);
     expect(groups.map(({ key }) => key)).toEqual(["META_ADS", "DIRECT", "INSTAGRAM"]);
     expect(groups[2]).toMatchObject({ sums: { revenueCents: 0 }, activity: { views: 50, directs: 7, clicks: 3 } });
-    expect(groups[1].activity).toEqual({ views: null, comments: null, directs: null, clicks: null });
+    expect(groups[1].activity).toEqual({ views: null, comments: null, directs: null, clicks: null, spendCents: null });
     expect(groupRows("channel", rows, [])).toMatchObject([{ key: "INSTAGRAM:dm", activity: { directs: 7 } }]);
   });
 
@@ -87,8 +87,33 @@ describe("groups of the sources", () => {
     expect(groupRows("source", [bio], [])).toMatchObject([{ activity: { clicks: 30 }, clicksOfDirects: null }]);
   });
 
+  it("does not take the arrivals of an ad that got comments for clicks of a Direct", () => {
+    const ad = { ...rows[1], directs: 2, clicks: 40, spendCents: 500 };
+    expect(groupRows("source", [ad], [])).toMatchObject([
+      { key: "META_ADS", activity: { directs: 2, clicks: 40, spendCents: 500 }, clicksOfDirects: null },
+    ]);
+    // Money that left counts as something that happened.
+    expect(groupRows("source", [{ ...rows[1], spendCents: 500 }], [])).toHaveLength(1);
+  });
+
   it("leaves out a source where nothing happened", () => {
     expect(groupRows("source", [{ ...row("post", 0), directs: 0, clicks: 0 }], [])).toEqual([]);
+  });
+});
+
+describe("costs of an ad", () => {
+  const costs = (spendCents: number | null, revenueCents: number, leads: number, customers: number) =>
+    costsOf({ spendCents, revenueCents, leads, customers });
+
+  it("divides what it spent by who it brought", () => {
+    expect(costs(5000, 12_000, 10, 2)).toEqual({ leadCostCents: 500, customerCostCents: 2500, returnRatio: 2.4 });
+    expect(costs(5000, 0, 1, 0)).toEqual({ leadCostCents: 5000, customerCostCents: null, returnRatio: 0 });
+  });
+
+  it("says nothing without the spend, or without what to divide by", () => {
+    const nothing = { leadCostCents: null, customerCostCents: null, returnRatio: null };
+    expect(costs(null, 12_000, 10, 2)).toEqual(nothing);
+    expect(costs(0, 12_000, 0, 0)).toEqual(nothing);
   });
 });
 

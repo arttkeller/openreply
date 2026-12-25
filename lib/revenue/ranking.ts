@@ -1,10 +1,17 @@
-import type { ContentRow } from "@/lib/revenue/report";
+import type { Activity, ContentRow, Sums } from "@/lib/revenue/report";
 
 const MIN_CONTENTS = 5;
 const MIN_SALES = 3;
 const BEST_COUNT = 5;
 
-export type RankedRow = ContentRow & {
+/** Null without the spend, or without what to divide by. */
+export type Costs = {
+  leadCostCents: number | null;
+  customerCostCents: number | null;
+  /** How much came back for each unit spent. */
+  returnRatio: number | null;
+};
+export type RankedRow = ContentRow & Costs & {
   /** Part of all the revenue of the period. */
   share: number | null;
   /** Revenue for every thousand views. */
@@ -12,6 +19,20 @@ export type RankedRow = ContentRow & {
   isTop: boolean;
   isGem: boolean;
 };
+
+export function costsOf({
+  spendCents,
+  revenueCents,
+  leads,
+  customers,
+}: Pick<Sums, "revenueCents" | "leads" | "customers"> & Pick<Activity, "spendCents">): Costs {
+  const costOf = (count: number) => (spendCents !== null && count ? spendCents / count : null);
+  return {
+    leadCostCents: costOf(leads),
+    customerCostCents: costOf(customers),
+    returnRatio: spendCents ? revenueCents / spendCents : null,
+  };
+}
 
 const rpmOf = (revenueCents: number, views: number | null) =>
   views ? (revenueCents / views) * 1000 : null;
@@ -49,6 +70,7 @@ export function rankContents(rows: ContentRow[], sales: number) {
       const isTop = isEnough && top.has(row);
       return [row, {
         ...row,
+        ...costsOf(row),
         share: total > 0 ? row.revenueCents / total : null,
         rpmCents,
         isTop,
