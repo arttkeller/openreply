@@ -23,20 +23,29 @@ export default async function DashboardLayout({
     redirect("/login");
   }
 
-  const workspace = await ensureWorkspaceForUser(
+  const { workspace, role } = await ensureWorkspaceForUser(
     session.user.id,
     session.user.email
   );
-  const accounts = await prisma.instagramAccount.findMany({
-    where: { workspaceId: workspace.id },
-    orderBy: { connectedAt: "desc" },
-    select: { username: true },
-  });
+  const [accounts, workspaces] = await Promise.all([
+    prisma.instagramAccount.findMany({
+      where: { workspaceId: workspace.id },
+      orderBy: { connectedAt: "desc" },
+      select: { username: true },
+    }),
+    prisma.workspace.findMany({
+      where: { members: { some: { userId: session.user.id } } },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, name: true },
+    }),
+  ]);
 
   return (
     <I18nProvider locale={locale}>
       <DashboardShell
-        workspaceName={workspace.name}
+        workspaceId={workspace.id}
+        workspaces={workspaces}
+        isReader={role === "VIEWER"}
         instagramUsername={accounts[0]?.username ?? null}
         instagramAccountCount={accounts.length}
       >

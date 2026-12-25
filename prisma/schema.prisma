@@ -96,6 +96,8 @@ model WorkspaceMember {
   workspaceId String
   userId      String
   role        WorkspaceRole @default(OWNER)
+  /// When the person last chose this workspace. The newest one is the open one.
+  openedAt    DateTime?
   createdAt   DateTime      @default(now())
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -377,6 +379,8 @@ enum WorkspaceRole {
   OWNER
   ADMIN
   MEMBER
+  /// Sees the sums. Never sees people, sends a Direct or changes anything.
+  VIEWER
 }
 
 enum WorkspaceInvitationStatus {
@@ -498,6 +502,8 @@ model Funnel {
   lastSiteEventAt     DateTime?
   lastStripeEventAt   DateTime?
   lastAdsReadAt       DateTime?
+  /// The address of the public panel, which shows only sums. Null when it is off.
+  publicToken         String?   @unique
   /// The funnel on the screen: the steps in order, and the steps and channels
   /// that are off. Both are read by lib/revenue/funnel-map.ts.
   steps               String[]  @default(["SITE", "SIGNUP", "MEETING", "PAYMENT"])

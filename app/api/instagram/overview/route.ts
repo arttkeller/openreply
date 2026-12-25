@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getCurrentWorkspaceId } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
 import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
 import {
@@ -15,6 +14,7 @@ import {
   type FollowerHistoryPoint,
 } from "@/lib/reports/follower-history";
 import { mapWithConcurrency } from "@/lib/utils/map-with-concurrency";
+import { getCurrentWorkspaceContext } from "@/lib/workspace-access";
 
 // Allow time for paginated media + per-post insight calls on larger accounts.
 export const maxDuration = 60;
@@ -70,8 +70,8 @@ export interface OverviewResponse {
 }
 
 export async function GET(request: NextRequest) {
-  const workspaceId = await getCurrentWorkspaceId();
-  if (!workspaceId) {
+  const context = await getCurrentWorkspaceContext();
+  if (!context) {
     return NextResponse.json(
       { success: false, error: "Unauthorized" },
       { status: 401 }
@@ -79,7 +79,7 @@ export async function GET(request: NextRequest) {
   }
 
   const account = await getWorkspaceInstagramAccount(
-    workspaceId,
+    context.workspaceId,
     request.nextUrl.searchParams.get("instagramAccountId")
   );
 
@@ -191,7 +191,7 @@ export async function GET(request: NextRequest) {
     );
 
     const accounts = await prisma.instagramAccount.findMany({
-      where: { workspaceId },
+      where: { workspaceId: context.workspaceId },
       orderBy: { connectedAt: "desc" },
       select: { id: true, username: true },
     });

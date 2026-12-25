@@ -19,9 +19,11 @@ vi.mock("@/lib/db/client", () => ({
 vi.mock("@/lib/queue/client", () => ({
   getRedisConnection: () => ({ set: async () => "OK" }),
 }));
-vi.mock("@/lib/auth", () => ({
-  getCurrentWorkspaceId: async () => "workspace",
-  getCurrentUserId: async () => "user",
+vi.mock("@/lib/auth", () => ({ getCurrentWorkspaceId: async () => "workspace" }));
+vi.mock("@/lib/workspace-access", () => ({
+  canManageWorkspace: () => true,
+  hasWorkspaceRole: () => true,
+  getCurrentWorkspaceContext: async () => ({ workspaceId: "workspace", userId: "user", role: "OWNER" }),
 }));
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),

@@ -30,6 +30,7 @@ interface DashboardStats {
   selectedInstagramAccountId: string | null;
   topKeywords: { keyword: string; count: number }[];
   dailyDMs: { date: string; count: number }[];
+  /** Null for who only reads. */
   recentLogs: Array<{
     id: string;
     commenterName: string | null;
@@ -38,7 +39,7 @@ interface DashboardStats {
     createdAt: string;
     automation: { name: string };
     instagramAccount?: { username: string };
-  }>;
+  }> | null;
 }
 
 export default function DashboardPage() {
@@ -86,6 +87,7 @@ export default function DashboardPage() {
   const maxDM = Math.max(...(stats?.dailyDMs.map((d) => d.count) ?? [1]), 1);
 
   const connectedCount = stats?.instagramAccounts.length ?? 0;
+  const { topKeywords, recentLogs } = stats ?? {};
 
   return (
     <div className="space-y-8">
@@ -99,10 +101,14 @@ export default function DashboardPage() {
             {t(connectedCount === 1 ? "{count} connected account" : "{count} connected accounts", { count: connectedCount })}
             {" · "}
             {t(stats?.contactsCount === 1 ? "{count} contact" : "{count} contacts", { count: stats?.contactsCount ?? 0 })}
-            {" · "}
-            <a href="/logs" className="text-accent hover:underline">
-              {t("See activity")}
-            </a>
+            {recentLogs && (
+              <>
+                {" · "}
+                <a href="/logs" className="text-accent hover:underline">
+                  {t("See activity")}
+                </a>
+              </>
+            )}
           </p>
         </div>
         {stats && stats.instagramAccounts.length > 1 && (
@@ -153,52 +159,64 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Top Keywords */}
-        <div className="lg:col-span-1 panel rounded p-4 sm:p-6">
-          <h2 className="text-sm font-semibold text-foreground mb-4">{t("Top Keywords")}</h2>
-          <div className="space-y-3">
-            {stats?.topKeywords.length === 0 && (
-              <p className="text-sm text-muted py-8">{t("No keyword matches yet")}</p>
-            )}
-            {stats?.topKeywords.map((keyword) => (
-              <div key={keyword.keyword} className="flex items-center justify-between gap-3">
-                <span className="truncate text-sm font-medium text-foreground">
-                  {keyword.keyword}
-                </span>
-                <span className="text-xs text-muted">{keyword.count}</span>
-              </div>
-            ))}
-          </div>
-        </div>
+        <TopKeywords keywords={topKeywords} />
+        <RecentActivity logs={recentLogs} />
+      </div>
+    </div>
+  );
+}
 
-        {/* Recent Activity */}
-        <div className="lg:col-span-2 panel rounded p-4 sm:p-6">
-          <h2 className="text-sm font-semibold text-foreground mb-4">{t("Recent Activity")}</h2>
-          <div className="space-y-3 max-h-60 overflow-y-auto">
-            {stats?.recentLogs.length === 0 && (
-              <p className="text-sm text-muted text-center py-8">{t("No activity yet")}</p>
-            )}
-            {stats?.recentLogs.map((log) => (
-              <div
-                key={log.id}
-                className="flex items-center justify-between gap-3 py-2 border-b border-border last:border-0"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-foreground truncate">
-                    @{log.commenterName ?? "unknown"}
-                  </p>
-                  <p className="text-xs text-muted truncate">
-                    {log.instagramAccount
-                      ? `@${log.instagramAccount.username} · `
-                      : ""}
-                    {log.commentText || t("(no text)")}
-                  </p>
-                </div>
-                <StatusBadge status={log.status} />
-              </div>
-            ))}
+function TopKeywords({ keywords }: { keywords?: DashboardStats["topKeywords"] }) {
+  const { t } = useI18n();
+  return (
+    <div className="lg:col-span-1 panel rounded p-4 sm:p-6">
+      <h2 className="text-sm font-semibold text-foreground mb-4">{t("Top Keywords")}</h2>
+      <div className="space-y-3">
+        {keywords?.length === 0 && (
+          <p className="text-sm text-muted py-8">{t("No keyword matches yet")}</p>
+        )}
+        {keywords?.map((keyword) => (
+          <div key={keyword.keyword} className="flex items-center justify-between gap-3">
+            <span className="truncate text-sm font-medium text-foreground">
+              {keyword.keyword}
+            </span>
+            <span className="text-xs text-muted">{keyword.count}</span>
           </div>
-        </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function RecentActivity({ logs }: { logs?: DashboardStats["recentLogs"] }) {
+  const { t } = useI18n();
+  if (logs === null) return null;
+  return (
+    <div className="lg:col-span-2 panel rounded p-4 sm:p-6">
+      <h2 className="text-sm font-semibold text-foreground mb-4">{t("Recent Activity")}</h2>
+      <div className="space-y-3 max-h-60 overflow-y-auto">
+        {logs?.length === 0 && (
+          <p className="text-sm text-muted text-center py-8">{t("No activity yet")}</p>
+        )}
+        {logs?.map((log) => (
+          <div
+            key={log.id}
+            className="flex items-center justify-between gap-3 py-2 border-b border-border last:border-0"
+          >
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-foreground truncate">
+                @{log.commenterName ?? "unknown"}
+              </p>
+              <p className="text-xs text-muted truncate">
+                {log.instagramAccount
+                  ? `@${log.instagramAccount.username} · `
+                  : ""}
+                {log.commentText || t("(no text)")}
+              </p>
+            </div>
+            <StatusBadge status={log.status} />
+          </div>
+        ))}
       </div>
     </div>
   );

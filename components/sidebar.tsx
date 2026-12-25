@@ -12,6 +12,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { zernioLink } from "@/lib/zernio-links";
 import { usePathname, useSearchParams } from "next/navigation";
+import { openWorkspace } from "@/lib/workspace-actions";
 
 const navItems = [
   { label: "Dashboard", href: "/dashboard" },
@@ -33,16 +34,28 @@ const revenueItems = [
   { label: "Links", href: "/revenue/links" },
 ] as const;
 
-interface SidebarProps {
+const OPEN_TO_READERS = ["/dashboard", "/overview", "/revenue"];
+
+/** The screens that only have sums. Contacts is the one in Revenue that has people. */
+export const isOpenToReaders = (path: string) =>
+  OPEN_TO_READERS.some((open) => path === open || path.startsWith(`${open}/`)) &&
+  !path.startsWith("/revenue/contacts");
+
+export interface SidebarProps {
   isOpen: boolean;
   onClose: () => void;
-  workspaceName: string;
+  workspaceId: string;
+  workspaces: { id: string; name: string }[];
+  /** Has the read-only role. */
+  isReader: boolean;
 }
 
 export default function Sidebar({
   isOpen,
   onClose,
-  workspaceName,
+  workspaceId,
+  workspaces,
+  isReader,
 }: SidebarProps) {
   const { t } = useI18n();
   const pathname = usePathname();
@@ -50,6 +63,7 @@ export default function Sidebar({
   const params = useSearchParams().toString();
   const revenueQuery = params && pathname.startsWith("/revenue") ? `?${params}` : "";
 
+  const isShown = ({ href }: { href: string }) => !isReader || isOpenToReaders(href);
   const renderItem = (item: (typeof navItems | typeof revenueItems)[number], query = "") => {
     const isActive =
       pathname === item.href ||
@@ -104,18 +118,18 @@ export default function Sidebar({
         </div>
 
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {navItems.map((item) => renderItem(item))}
+          {navItems.filter(isShown).map((item) => renderItem(item))}
           <p id="revenue-nav" className="px-3 pb-1 pt-5 text-xs font-medium text-foreground">
             {t("Revenue")}
           </p>
           <div role="group" aria-labelledby="revenue-nav" className="space-y-1">
-            {revenueItems.map((item) => renderItem(item, revenueQuery))}
+            {revenueItems.filter(isShown).map((item) => renderItem(item, revenueQuery))}
           </div>
         </nav>
 
         <div className="px-5 py-4 border-t border-border">
           <div className="mb-4"><LanguageSwitcher /></div>
-          <p className="text-sm text-foreground truncate">{workspaceName}</p>
+          <WorkspaceName workspaceId={workspaceId} workspaces={workspaces} />
           <p className="text-xs text-muted">{t("Self-hosted")}</p>
           <a
             href={zernioLink({ placement: "sidebar" })}
@@ -135,5 +149,38 @@ export default function Sidebar({
         </div>
       </aside>
     </>
+  );
+}
+
+function WorkspaceName({ workspaceId, workspaces }: Pick<SidebarProps, "workspaceId" | "workspaces">) {
+  const { t } = useI18n();
+  if (workspaces.length < 2)
+    return <p className="text-sm text-foreground truncate">{workspaces[0]?.name}</p>;
+
+  async function open(fields: FormData) {
+    // It only fails when the person left that workspace, and the new page shows it.
+    await openWorkspace(String(fields.get("workspace"))).catch(() => {});
+    // A new page, so nothing of the other workspace stays on the screen.
+    window.location.assign("/dashboard");
+  }
+
+  return (
+    <form action={open} className="flex gap-2">
+      <select
+        name="workspace"
+        aria-label={t("Workspace")}
+        defaultValue={workspaceId}
+        className="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1.5 text-sm text-foreground outline-none focus:border-accent/40"
+      >
+        {workspaces.map(({ id, name }) => (
+          <option key={id} value={id}>
+            {name}
+          </option>
+        ))}
+      </select>
+      <button className="rounded border border-border px-3 py-1.5 text-sm font-medium text-muted hover:border-border-hover hover:text-foreground">
+        {t("Open")}
+      </button>
+    </form>
   );
 }

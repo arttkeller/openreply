@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getCurrentUserId, getCurrentWorkspaceId } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
 import {
   calculateCtr,
@@ -8,18 +7,18 @@ import {
   normalizeTopKeywords,
   summarizeDmStatuses,
 } from "@/lib/tracking/analytics";
+import { getCurrentWorkspaceContext, hasWorkspaceRole } from "@/lib/workspace-access";
 
 export async function GET(request: NextRequest) {
-  const workspaceId = await getCurrentWorkspaceId();
-  if (!workspaceId) {
+  const context = await getCurrentWorkspaceContext();
+  if (!context) {
     return NextResponse.json(
       { success: false, error: "Unauthorized" },
       { status: 401 }
     );
   }
 
-  const userId = await getCurrentUserId();
-
+  const { userId, workspaceId } = context;
   const now = new Date();
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const weekStart = new Date(todayStart);
@@ -142,21 +141,22 @@ export async function GET(request: NextRequest) {
       where: { workspaceId, matchedKeyword: { not: null }, ...accountFilter },
       _count: { _all: true },
     }),
-    prisma.dmLog.findMany({
-      where: { workspaceId, ...accountFilter },
-      orderBy: { createdAt: "desc" },
-      take: 10,
-      include: {
-        automation: { select: { name: true } },
-        instagramAccount: { select: { username: true } },
-      },
-    }),
-    userId
-      ? prisma.user.findUnique({
-          where: { id: userId },
-          select: { name: true, email: true },
+    // Who commented and what they wrote is not for who only reads.
+    hasWorkspaceRole(context.role, "MEMBER")
+      ? prisma.dmLog.findMany({
+          where: { workspaceId, ...accountFilter },
+          orderBy: { createdAt: "desc" },
+          take: 10,
+          include: {
+            automation: { select: { name: true } },
+            instagramAccount: { select: { username: true } },
+          },
         })
-      : Promise.resolve(null),
+      : null,
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { name: true, email: true },
+    }),
     // Distinct people who have interacted, counted as "contacts".
     prisma.dmLog.findMany({
       where: { workspaceId, ...accountFilter },

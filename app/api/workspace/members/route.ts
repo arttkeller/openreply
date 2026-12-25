@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/client";
+import { isEmailAllowedToSignIn } from "@/lib/env";
+import { joinWorkspace, transferWorkspace } from "@/lib/workspace";
 import {
   buildInvitationUrl,
   generateInvitationToken,
@@ -10,16 +12,20 @@ import {
 import {
   canManageWorkspace,
   getCurrentWorkspaceContext,
+  hasWorkspaceRole,
+  type WorkspaceContext,
 } from "@/lib/workspace-access";
 
 const inviteSchema = z.object({
+  /** The one on the screen: another tab may have opened another since. */
+  workspaceId: z.string(),
   email: z.string().email(),
-  role: z.enum(["ADMIN", "MEMBER"]).default("MEMBER"),
+  role: z.enum(["ADMIN", "MEMBER", "VIEWER"]).default("MEMBER"),
 });
 
 const updateMemberSchema = z.object({
   memberId: z.string().min(1),
-  role: z.enum(["ADMIN", "MEMBER"]),
+  role: z.enum(["OWNER", "ADMIN", "MEMBER", "VIEWER"]),
 });
 
 const deleteSchema = z.object({
@@ -27,10 +33,7 @@ const deleteSchema = z.object({
   invitationId: z.string().min(1).optional(),
 });
 
-async function getMemberPayload(
-  workspaceId: string,
-  currentUserRole?: "OWNER" | "ADMIN" | "MEMBER"
-) {
+async function getMemberPayload({ workspaceId, userId, role }: WorkspaceContext) {
   const [members, invitations] = await Promise.all([
     prisma.workspaceMember.findMany({
       where: { workspaceId },
@@ -63,7 +66,9 @@ async function getMemberPayload(
   ]);
 
   return {
-    ...(currentUserRole ? { currentUserRole } : {}),
+    workspaceId,
+    currentUserId: userId,
+    currentUserRole: role,
     members,
     invitations: invitations.map((invitation) => ({
       ...invitation,
@@ -80,12 +85,16 @@ export async function GET() {
       { status: 401 }
     );
   }
+  if (!hasWorkspaceRole(context.role, "MEMBER")) {
+    return NextResponse.json(
+      { success: false, error: "Your access is read only" },
+      { status: 403 }
+    );
+  }
 
   return NextResponse.json({
     success: true,
-    data: {
-      ...(await getMemberPayload(context.workspaceId, context.role)),
-    },
+    data: await getMemberPayload(context),
   });
 }
 
@@ -113,29 +122,38 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  if (parsed.data.workspaceId !== context.workspaceId) {
+    return NextResponse.json(
+      { success: false, error: "Another workspace is open now" },
+      { status: 409 }
+    );
+  }
+
   const email = normalizeInvitationEmail(parsed.data.email);
+  // The invitation would open, and then the login would refuse the person.
+  if (!isEmailAllowedToSignIn(email)) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: "This address is not in ALLOWED_EMAILS",
+        code: "email_not_allowed",
+      },
+      { status: 400 }
+    );
+  }
   const existingUser = await prisma.user.findUnique({
     where: { email },
     select: { id: true },
   });
 
   if (existingUser) {
-    await prisma.workspaceMember.upsert({
-      where: {
-        workspaceId_userId: {
-          workspaceId: context.workspaceId,
-          userId: existingUser.id,
-        },
-      },
-      create: {
+    await prisma.$transaction(
+      joinWorkspace({
         workspaceId: context.workspaceId,
         userId: existingUser.id,
         role: parsed.data.role,
-      },
-      update: {
-        role: parsed.data.role,
-      },
-    });
+      })
+    );
   } else {
     await prisma.workspaceInvitation.upsert({
       where: {
@@ -164,7 +182,7 @@ export async function POST(request: NextRequest) {
 
   return NextResponse.json({
     success: true,
-    data: await getMemberPayload(context.workspaceId, context.role),
+    data: await getMemberPayload(context),
   });
 }
 
@@ -191,24 +209,33 @@ export async function PATCH(request: NextRequest) {
     );
   }
 
-  const member = await prisma.workspaceMember.findFirst({
-    where: { id: parsed.data.memberId, workspaceId: context.workspaceId },
-  });
-  if (!member || member.role === "OWNER") {
+  const { memberId, role } = parsed.data;
+  const isTransfer = role === "OWNER";
+  if (isTransfer && context.role !== "OWNER") {
+    return NextResponse.json(
+      { success: false, error: "Only the owner can give the workspace away" },
+      { status: 403 }
+    );
+  }
+
+  const isUpdated = isTransfer
+    ? await transferWorkspace(context, memberId)
+    : (
+        await prisma.workspaceMember.updateMany({
+          where: { id: memberId, workspaceId: context.workspaceId, role: { not: "OWNER" } },
+          data: { role },
+        })
+      ).count > 0;
+  if (!isUpdated) {
     return NextResponse.json(
       { success: false, error: "Member cannot be updated" },
       { status: 400 }
     );
   }
 
-  await prisma.workspaceMember.update({
-    where: { id: member.id },
-    data: { role: parsed.data.role },
-  });
-
   return NextResponse.json({
     success: true,
-    data: await getMemberPayload(context.workspaceId, context.role),
+    data: await getMemberPayload(isTransfer ? { ...context, role: "ADMIN" } : context),
   });
 }
 
@@ -236,17 +263,20 @@ export async function DELETE(request: NextRequest) {
   }
 
   if (parsed.data.memberId) {
-    const member = await prisma.workspaceMember.findFirst({
-      where: { id: parsed.data.memberId, workspaceId: context.workspaceId },
+    const { count } = await prisma.workspaceMember.deleteMany({
+      where: {
+        id: parsed.data.memberId,
+        workspaceId: context.workspaceId,
+        role: { not: "OWNER" },
+        userId: { not: context.userId },
+      },
     });
-    if (!member || member.role === "OWNER" || member.userId === context.userId) {
+    if (!count) {
       return NextResponse.json(
         { success: false, error: "Member cannot be removed" },
         { status: 400 }
       );
     }
-
-    await prisma.workspaceMember.delete({ where: { id: member.id } });
   }
 
   if (parsed.data.invitationId) {
@@ -262,6 +292,6 @@ export async function DELETE(request: NextRequest) {
 
   return NextResponse.json({
     success: true,
-    data: await getMemberPayload(context.workspaceId, context.role),
+    data: await getMemberPayload(context),
   });
 }

@@ -1,9 +1,9 @@
 import { expect, it, vi } from "vitest";
 
 const { findAccounts } = vi.hoisted(() => ({ findAccounts: vi.fn() }));
-vi.mock("@/lib/auth", () => ({
-  getCurrentUserId: async () => null,
-  getCurrentWorkspaceId: async () => "workspace",
+vi.mock("@/lib/workspace-access", () => ({
+  hasWorkspaceRole: () => true,
+  getCurrentWorkspaceContext: async () => ({ workspaceId: "workspace", userId: "user", role: "OWNER" }),
 }));
 vi.mock("@/lib/db/client", () => {
   const empty = {
@@ -18,6 +18,7 @@ vi.mock("@/lib/db/client", () => {
       automation: empty,
       dmLog: empty,
       linkClick: empty,
+      user: empty,
       workspace: empty,
       instagramAccount: { ...empty, findMany: findAccounts },
     },

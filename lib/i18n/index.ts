@@ -45,6 +45,7 @@ const labels: Record<string, StaticMessageKey> = {
   OWNER: "Owner",
   ADMIN: "Admin",
   MEMBER: "Member",
+  VIEWER: "Read only",
   LEAD: "Signup",
   CALL: "Meeting",
   PURCHASE: "Customer",

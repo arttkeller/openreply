@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { Prisma } from "../app/generated/prisma/client";
 import { createTestDatabase, databaseUrl } from "./helpers/test-database";
 
-type Context = { workspaceId: string; role: "OWNER" | "ADMIN" | "MEMBER" };
+type Context = { workspaceId: string; role: "OWNER" | "ADMIN" | "MEMBER" | "VIEWER" };
 const state = vi.hoisted(() => ({
   db: undefined as unknown as import("../app/generated/prisma/client").PrismaClient,
   context: null as null | Context,
@@ -17,9 +17,10 @@ vi.mock("@/lib/db/client", () => ({
     return state.db;
   },
 }));
+vi.mock("@/lib/workspace-actions", () => ({ openWorkspace: vi.fn() }));
 vi.mock("@/lib/workspace-access", () => ({
   getCurrentWorkspaceContext: async () => state.context,
-  canManageWorkspace: (role: string) => role !== "MEMBER",
+  canManageWorkspace: (role: string) => ["OWNER", "ADMIN"].includes(role),
 }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -44,9 +45,11 @@ import ContactsPage from "@/app/(dashboard)/revenue/contacts/page";
 import ContactPage from "@/app/(dashboard)/revenue/contacts/[id]/page";
 import FunnelPage from "@/app/(dashboard)/revenue/funnel/page";
 import LinksPage from "@/app/(dashboard)/revenue/links/page";
-import Sidebar from "@/components/sidebar";
+import Sidebar, { isOpenToReaders, type SidebarProps } from "@/components/sidebar";
 import TopBar from "@/components/top-bar";
 import { saveFunnelMap } from "@/lib/revenue/funnel-map-actions";
+import PublicPanelPage from "@/app/reports/revenue/[token]/page";
+import { setPublicPanel } from "@/lib/revenue/public-panel-actions";
 
 const PERIOD = { from: "2026-12-01", to: "2026-12-24" };
 const NOON = "2026-12-20T15:00:00Z";
@@ -256,6 +259,61 @@ describe.skipIf(!databaseUrl)("revenue screens on a real Postgres", () => {
     });
   });
 
+  describe("public panel", () => {
+    const tokenOf = async () =>
+      (await state.db.funnel.findUniqueOrThrow({ where: { id: "shop" } })).publicToken;
+    const openPanel = async (token: string) =>
+      read(await PublicPanelPage({ params: Promise.resolve({ token }), searchParams: Promise.resolve(PERIOD) }));
+    afterEach(() => state.db.funnel.update({ where: { id: "shop" }, data: { publicToken: null } }));
+
+    it("shows the sums to who has the link, and nothing about a post or a person", async () => {
+      await setPublicPanel("shop", true);
+      const token = (await tokenOf())!;
+      expect(token.length).toBeGreaterThanOrEqual(24);
+      state.context = null;
+      const screen = await openPanel(token);
+      expect(screen).toContain("Shop");
+      expect(screen).toContain("Net revenue|$105.00|Customers|3|Meetings|—|Signups|3|");
+      expect(screen).not.toMatch(/Post \d|Buyer|example\.com|Last touch|Contacts/);
+    });
+
+    it("closes the link for good when the owner turns it off", async () => {
+      await setPublicPanel("shop", true);
+      const old = (await tokenOf())!;
+      await setPublicPanel("shop", false);
+      await expect(openPanel(old)).rejects.toThrow("not found");
+      await setPublicPanel("shop", true);
+      expect(await tokenOf()).not.toBe(old);
+      await expect(openPanel(old)).rejects.toThrow("not found");
+    });
+
+    it("keeps the link that was already sent when another tab turns it on again", async () => {
+      await setPublicPanel("shop", true);
+      const sent = await tokenOf();
+      await setPublicPanel("shop", true);
+      expect(await tokenOf()).toBe(sent);
+    });
+
+    it("is only for the owner of that workspace to turn on", async () => {
+      expect(await open(RevenuePage)).toContain("Public panel");
+      for (const role of ["ADMIN", "MEMBER", "VIEWER"] as const) {
+        state.context = { workspaceId: "workspace", role };
+        expect(await open(RevenuePage)).not.toContain("Public panel");
+        await expect(setPublicPanel("shop", true)).rejects.toThrow("Only the owner");
+      }
+      state.context = { workspaceId: "empty", role: "OWNER" };
+      await setPublicPanel("shop", true);
+      expect(await tokenOf()).toBeNull();
+    });
+  });
+
+  it("shows the sums to who only reads, but not the contacts nor what changes something", async () => {
+    state.context = { workspaceId: "workspace", role: "VIEWER" };
+    expect(await open(RevenuePage)).toContain("Net revenue|$105.00|");
+    expect(await open(ContactsPage)).not.toContain("Buyer");
+    expect(await openContact("buyer0")).not.toContain("Buyer");
+  });
+
   describe("funnel map", () => {
     const steps = ["SITE", "SIGNUP", "MEETING", "PAYMENT"];
     const map = { funnelId: "shop", steps, hiddenSteps: [] as string[] };
@@ -427,10 +485,25 @@ describe.skipIf(!databaseUrl)("revenue screens on a real Postgres", () => {
 });
 
 describe("the way to the revenue screens", () => {
-  const sidebar = () =>
-    prerenderToNodeStream(createElement(Sidebar, { isOpen: true, onClose: vi.fn(), workspaceName: "Shop" })).then(
-      ({ prelude }) => text(prelude)
-    );
+  const shop = { id: "workspace", name: "Shop" };
+  const sidebar = (props: Partial<SidebarProps> = {}) =>
+    prerenderToNodeStream(
+      createElement(Sidebar, { isOpen: true, onClose: vi.fn(), workspaceId: shop.id, workspaces: [shop], isReader: false, ...props })
+    ).then(({ prelude }) => text(prelude));
+
+  it("offers to who only reads only the screens with sums", async () => {
+    const links = [...(await sidebar({ isReader: true })).matchAll(/href="(\/[^"?]*)/g)].map(([, href]) => href);
+    expect([...new Set(links)]).toEqual([
+      "/dashboard", "/overview", "/revenue", "/revenue/content", "/revenue/sources", "/revenue/traffic", "/revenue/funnel", "/revenue/links",
+    ]);
+    expect(isOpenToReaders("/revenue/contacts/buyer0")).toBe(false);
+    expect(isOpenToReaders("/overviews")).toBe(false);
+  });
+
+  it("offers the change of workspace only to who has another one", async () => {
+    expect(await sidebar()).not.toContain("<option value=\"workspace\"");
+    expect(await sidebar({ workspaces: [shop, { id: "own", name: "Own" }] })).toContain('<option value="own">Own</option>');
+  });
 
   it("takes the period along between the revenue screens, and only there", async () => {
     state.pathname = "/revenue/content";

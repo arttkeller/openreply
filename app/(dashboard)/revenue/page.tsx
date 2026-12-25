@@ -9,12 +9,13 @@ import { RevenueHeader } from "./controls";
 import { DayChart } from "./day-chart";
 import { NoFunnel } from "./no-funnel";
 import { OtherCurrencies } from "./other-currencies";
+import { PublicPanel } from "./public-panel";
 import { SumCards } from "./sum-cards";
 
 export default async function RevenuePage({ searchParams }: { searchParams: Query }) {
   const view = await readView(searchParams);
   if (!view) return <NoFunnel />;
-  const { scope, header } = view;
+  const { scope, header, isOwner } = view;
   const [{ t, locale }, [total], days, daysToBuy, rows] = await Promise.all([
     getI18n(),
     sumConversions(scope, "total"),
@@ -34,6 +35,7 @@ export default async function RevenuePage({ searchParams }: { searchParams: Quer
       <OtherCurrencies scope={scope} />
       <DayChart metrics={["revenueCents", "leads"]} days={days} currency={scope.currency} />
       <Findings ranking={rankContents(rows, total.customers)} money={money} />
+      {isOwner && <PublicPanel funnelId={scope.funnelId} />}
     </div>
   );
 }

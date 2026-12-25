@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
+import { joinWorkspace } from "@/lib/workspace";
 import { normalizeInvitationEmail } from "@/lib/workspace-invitations";
 
 export async function POST(request: NextRequest) {
@@ -50,24 +51,17 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const now = new Date();
   await prisma.$transaction([
-    prisma.workspaceMember.upsert({
-      where: {
-        workspaceId_userId: {
-          workspaceId: invitation.workspaceId,
-          userId: session.user.id,
-        },
-      },
-      create: {
-        workspaceId: invitation.workspaceId,
-        userId: session.user.id,
-        role: invitation.role,
-      },
-      update: { role: invitation.role },
+    ...joinWorkspace({ ...invitation, userId: session.user.id }),
+    // The person came for this workspace, so it is the one that opens.
+    prisma.workspaceMember.updateMany({
+      where: { workspaceId: invitation.workspaceId, userId: session.user.id },
+      data: { openedAt: now },
     }),
     prisma.workspaceInvitation.update({
       where: { id: invitation.id },
-      data: { status: "ACCEPTED", acceptedAt: new Date() },
+      data: { status: "ACCEPTED", acceptedAt: now },
     }),
   ]);
 

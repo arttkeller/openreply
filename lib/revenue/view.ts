@@ -34,6 +34,7 @@ export async function readView(searchParams: Query) {
     scope,
     query,
     canManage: canManageWorkspace(context.role),
+    isOwner: context.role === "OWNER",
     header: {
       funnels: funnels.map(({ id, name }) => ({ id, name })),
       funnelId: funnel.id,
