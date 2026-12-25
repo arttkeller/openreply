@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { getI18n } from "@/lib/i18n/server";
 import { formatCount, formatMoney, formatPercent } from "@/lib/revenue/format";
-import type { Group } from "@/lib/revenue/sources";
+import { rateAfter, type Group } from "@/lib/revenue/sources";
 
 type SourceCardProps = Omit<Group, "key"> & {
   title: string;
@@ -38,13 +38,7 @@ export async function SourceCard({
     { name: t("Meetings"), count: sums.calls },
     { name: t("Customers"), count: sums.customers },
   ];
-  /** Against the last step that was measured. */
-  const rateOf = (index: number) => {
-    const { count, fromBefore = count } = steps[index];
-    const previous = steps.slice(0, index).findLast((step) => step.count !== null)?.count;
-    // Above 100% the two steps do not count the same people.
-    return fromBefore !== null && previous && fromBefore <= previous ? fromBefore / previous : null;
-  };
+  const counts = steps.map(({ count }) => count);
 
   return (
     <section className="panel rounded p-4 sm:p-6">
@@ -64,11 +58,11 @@ export async function SourceCard({
           </tr>
         </thead>
         <tbody>
-          {steps.map(({ name, count }, index) => (
+          {steps.map(({ name, count, fromBefore = count }, index) => (
             <tr key={name} className="border-b border-border last:border-0">
               <th scope="row" className="py-2 text-left font-normal">{name}</th>
               <td className="py-2 text-right tabular-nums">{formatCount(count, locale)}</td>
-              <td className="py-2 text-right tabular-nums text-muted">{formatPercent(rateOf(index), locale)}</td>
+              <td className="py-2 text-right tabular-nums text-muted">{formatPercent(rateAfter(counts.slice(0, index), fromBefore), locale)}</td>
             </tr>
           ))}
         </tbody>

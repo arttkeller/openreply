@@ -685,5 +685,21 @@
   "Cost is the spend divided by the signups or by the customers. Return is the revenue divided by the spend.": "Custo é o gasto dividido pelos cadastros ou pelos clientes. Retorno é a receita dividida pelo gasto.",
   "RPM is the revenue for every 1,000 impressions.": "RPM é a receita a cada 1.000 impressões.",
   "The spend of the ads is not connected yet.": "O gasto dos anúncios ainda não está ligado.",
-  "The spend goes up to {date}. Each day enters in the early hours of the next one.": "O gasto vai até {date}, e cada dia entra na madrugada do dia seguinte."
+  "The spend goes up to {date}. Each day enters in the early hours of the next one.": "O gasto vai até {date}, e cada dia entra na madrugada do dia seguinte.",
+  "Funnel": "Funil",
+  "Site": "Site",
+  "Form": "Formulário",
+  "Calendar": "Agenda",
+  "Payment": "Pagamento",
+  "Steps": "Etapas",
+  "Channels": "Canais",
+  "What shows up in the funnel": "O que aparece no funil",
+  "Move up": "Subir",
+  "Move down": "Descer",
+  "Turn on": "Ligar",
+  "Turn off": "Desligar",
+  "No channel to show in this period.": "Nenhum canal para mostrar neste período.",
+  "Each percentage is over the last step before it that has a number. In a channel, it is over the views or the impressions. A dash means there is nothing to compare, or that it would be above 100%.": "Cada porcentagem é sobre a última etapa anterior que tem número. Nos canais, é sobre as visualizações ou impressões. Um traço quer dizer que não há com o que comparar ou que passaria de 100%.",
+  "The arrivals are the ones of Traffic. In Sources, the clicks of Instagram count the people on the link of a Direct.": "As entradas são as da tela Tráfego. Em Fontes, os cliques do Instagram contam as pessoas no link do Direct.",
+  "The steps add up every channel, also the ones you turned off.": "As etapas somam todos os canais, também os que você desligou."
 }

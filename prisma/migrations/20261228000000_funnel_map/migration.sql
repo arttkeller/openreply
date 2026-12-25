@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "Funnel" ADD COLUMN "steps" TEXT[] DEFAULT ARRAY['SITE', 'SIGNUP', 'MEETING', 'PAYMENT']::TEXT[],
+ADD COLUMN "hiddenSteps" TEXT[] DEFAULT ARRAY[]::TEXT[];

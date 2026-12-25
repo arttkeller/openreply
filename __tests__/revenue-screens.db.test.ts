@@ -42,9 +42,11 @@ import SourcesPage from "@/app/(dashboard)/revenue/sources/page";
 import TrafficPage from "@/app/(dashboard)/revenue/traffic/page";
 import ContactsPage from "@/app/(dashboard)/revenue/contacts/page";
 import ContactPage from "@/app/(dashboard)/revenue/contacts/[id]/page";
+import FunnelPage from "@/app/(dashboard)/revenue/funnel/page";
 import LinksPage from "@/app/(dashboard)/revenue/links/page";
 import Sidebar from "@/components/sidebar";
 import TopBar from "@/components/top-bar";
+import { saveFunnelMap } from "@/lib/revenue/funnel-map-actions";
 
 const PERIOD = { from: "2026-12-01", to: "2026-12-24" };
 const NOON = "2026-12-20T15:00:00Z";
@@ -254,6 +256,107 @@ describe.skipIf(!databaseUrl)("revenue screens on a real Postgres", () => {
     });
   });
 
+  describe("funnel map", () => {
+    const steps = ["SITE", "SIGNUP", "MEETING", "PAYMENT"];
+    const map = { funnelId: "shop", steps, hiddenSteps: [] as string[] };
+    const arrive = (count: number, data: object) =>
+      state.db.visit.createMany({
+        data: Array.from({ length: count }, () => ({ funnelId: "shop", date: new Date("2026-12-20"), path: "/", source: "DIRECT" as const, ...data })),
+      });
+    afterEach(async () => {
+      await state.db.visit.deleteMany();
+      await state.db.funnel.update({ where: { id: "shop" }, data: { steps, hiddenSteps: [] } });
+    });
+
+    it("draws the channels and the steps with the rate from one to the next", async () => {
+      await arrive(10, { source: "INSTAGRAM", contentId: "post0" });
+      await arrive(2, {});
+      const screen = await open(FunnelPage);
+      expect(screen).toContain("Instagram|Views|23.1K|Arrivals|10 · 0.04%|Direct visit|Arrivals|2|");
+      expect(screen).toContain("Site|12|Arrivals|25%| Of the step before|Form|3|Signups|");
+      // Nobody connected a calendar, so the payment compares with the form.
+      expect(screen).toContain("Calendar|—|Meetings|100%| Of the step before|Payment|3|Customers|$105.00|");
+      // It would change nothing here.
+      expect(screen).not.toContain("Last touch");
+    });
+
+    it("shows a dash for what nobody counted and for more than 100%", async () => {
+      const screen = await open(FunnelPage);
+      expect(screen).toContain("Instagram|Views|23.1K|Arrivals|—|");
+      expect(screen).toContain("Site|—|Arrivals|—| Of the step before|Form|3|");
+      await arrive(1, {});
+      expect(await open(FunnelPage)).toContain("Site|1|Arrivals|—| Of the step before|Form|3|");
+    });
+
+    it("draws the steps in the chosen order, without what was turned off", async () => {
+      await arrive(10, { source: "INSTAGRAM", contentId: "post0" });
+      await arrive(2, {});
+      await saveFunnelMap({ ...map, steps: ["PAYMENT", "SITE", "SIGNUP", "MEETING"], hiddenSteps: ["MEETING", "DIRECT"] });
+      const screen = await open(FunnelPage);
+      expect(screen).toContain("Instagram|Views|23.1K|Customers|3 · 0.01%|Payment|3|Customers|$105.00|—| Of the step before|Site|12|Arrivals|25%| Of the step before|Form|3|Signups|");
+      expect(screen).not.toContain("|Meetings|");
+      expect(screen).not.toContain("Direct visit|Arrivals|");
+      expect(screen).toContain("The steps add up every channel, also the ones you turned off.");
+      expect(screen).toContain("Last touch");
+    });
+
+    it("shows of an ad only what an ad has", async () => {
+      await state.db.content.create({ data: { id: "ad", funnelId: "shop", source: "META_ADS", key: "ad-1", title: "ad-1", externalIds: ["9"] } });
+      try {
+        await arrive(1, { source: "META_ADS", contentId: "ad" });
+        expect(await open(FunnelPage)).toContain("Meta ads|Impressions|—|Arrivals|1|");
+      } finally {
+        await state.db.content.delete({ where: { id: "ad" } });
+      }
+    });
+
+    it("does not let the first touch of another screen change what it cannot change back", async () => {
+      const sale = { funnelId: "shop", type: "RENEWAL" as const, provider: "stripe", externalId: "video", currency: "USD", occurredAt: NOON };
+      await state.db.conversion.create({ data: { ...sale, firstSource: "YOUTUBE", lastSource: "INSTAGRAM" } });
+      try {
+        expect(await open(FunnelPage, { touch: "first" })).not.toContain("YouTube");
+        await saveFunnelMap({ ...map, hiddenSteps: ["SITE"] });
+        expect(await open(FunnelPage, { touch: "first" })).toContain("YouTube|Views|—|Signups|0|");
+      } finally {
+        await state.db.conversion.deleteMany({ where: { externalId: "video" } });
+      }
+    });
+
+    it("does not say the period has no channel when they are off", async () => {
+      await saveFunnelMap({ ...map, hiddenSteps: ["INSTAGRAM"] });
+      expect(await open(FunnelPage)).toContain("No channel to show in this period.");
+    });
+
+    it("draws only the channels when every step is off", async () => {
+      await saveFunnelMap({ ...map, hiddenSteps: steps });
+      const screen = await open(FunnelPage);
+      expect(screen).toContain("Instagram|Views|23.1K|");
+      expect(screen).not.toContain("|Signups|");
+    });
+
+    it("names each button after what it changes", async () => {
+      const { prelude } = await prerenderToNodeStream(await FunnelPage({ searchParams: Promise.resolve(PERIOD) }));
+      const html = await text(prelude);
+      for (const name of ["Move up: Form", "Move down: Form", "Turn off: Form", "Turn off: Instagram"])
+        expect(html).toContain(`aria-label="${name}"`);
+    });
+
+    it("lets only who manages the business change it", async () => {
+      const change = { ...map, hiddenSteps: ["MEETING"] };
+      state.context = { workspaceId: "workspace", role: "MEMBER" };
+      await expect(saveFunnelMap(change)).rejects.toThrow();
+      const screen = await open(FunnelPage);
+      expect(screen).toContain("|Payment|3|");
+      expect(screen).not.toContain("Turn off");
+      state.context = { workspaceId: "empty", role: "OWNER" };
+      await expect(saveFunnelMap(change)).rejects.toThrow();
+      state.context = { workspaceId: "workspace", role: "ADMIN" };
+      for (const wrong of [{ steps: ["SITE"] }, { steps: ["SITE", "SITE", "SITE", "SITE"] }, { hiddenSteps: ["TIKTOK"] }])
+        await expect(saveFunnelMap({ ...map, ...wrong })).rejects.toThrow();
+      expect(await state.db.funnel.findUniqueOrThrow({ where: { id: "shop" } })).toMatchObject({ steps, hiddenSteps: [] });
+    });
+  });
+
   describe("links", () => {
     const linkUrl = "https://shop.example/?utm_source=instagram&utm_medium=bio&utm_content=bio-natal-1a2b3c";
     const add = (data: object) =>
@@ -311,13 +414,13 @@ describe.skipIf(!databaseUrl)("revenue screens on a real Postgres", () => {
 
     state.context = { workspaceId: "empty", role: "OWNER" };
     await expect(openContact("buyer0")).rejects.toThrow("not found");
-    for (const page of [RevenuePage, ContentPage, SourcesPage, TrafficPage, ContactsPage])
+    for (const page of [RevenuePage, ContentPage, SourcesPage, TrafficPage, FunnelPage, ContactsPage])
       expect(await open(page, { funnel: "shop" })).not.toContain("Post 0");
   });
 
   it("asks a visitor to log in", async () => {
     state.context = null;
-    for (const page of [RevenuePage, ContentPage, SourcesPage, TrafficPage, ContactsPage])
+    for (const page of [RevenuePage, ContentPage, SourcesPage, TrafficPage, FunnelPage, ContactsPage])
       await expect(open(page)).rejects.toThrow("redirect /login");
     await expect(openContact("buyer0")).rejects.toThrow("redirect /login");
   });
@@ -338,7 +441,7 @@ describe("the way to the revenue screens", () => {
 
   it("names the open screen", async () => {
     for (const [pathname, title] of [
-      ["/revenue/sources", "Revenue by source"], ["/revenue/traffic", "Traffic"], ["/revenue/contacts/buyer0", "|Contact|"], ["/revenue/links", "|Links|"],
+      ["/revenue/sources", "Revenue by source"], ["/revenue/traffic", "Traffic"], ["/revenue/funnel", "|Funnel|"], ["/revenue/contacts/buyer0", "|Contact|"], ["/revenue/links", "|Links|"],
       ["/campaigns/1", "Campaign details"], ["/campaigns/1/edit", "Edit campaign"], ["/unknown", "Dashboard"],
     ]) {
       state.pathname = pathname;

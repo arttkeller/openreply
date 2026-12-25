@@ -26,6 +26,7 @@ const pageTitles: Record<string, StaticMessageKey> = {
   "/revenue/content": "Revenue by content",
   "/revenue/sources": "Revenue by source",
   "/revenue/traffic": "Traffic",
+  "/revenue/funnel": "Funnel",
   "/revenue/contacts": "Contacts",
   "/revenue/links": "Links",
 };

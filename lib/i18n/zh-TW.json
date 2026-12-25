@@ -685,5 +685,21 @@
   "Cost is the spend divided by the signups or by the customers. Return is the revenue divided by the spend.": "成本是花費除以註冊數或客戶數。回報是營收除以花費。",
   "RPM is the revenue for every 1,000 impressions.": "RPM 是每 1,000 次曝光的營收。",
   "The spend of the ads is not connected yet.": "廣告花費尚未連結。",
-  "The spend goes up to {date}. Each day enters in the early hours of the next one.": "花費統計至 {date}。每一天的資料會在隔天凌晨加入。"
+  "The spend goes up to {date}. Each day enters in the early hours of the next one.": "花費統計至 {date}。每一天的資料會在隔天凌晨加入。",
+  "Funnel": "漏斗",
+  "Site": "網站",
+  "Form": "表單",
+  "Calendar": "行事曆",
+  "Payment": "付款",
+  "Steps": "步驟",
+  "Channels": "管道",
+  "What shows up in the funnel": "漏斗中顯示的內容",
+  "Move up": "上移",
+  "Move down": "下移",
+  "Turn on": "開啟",
+  "Turn off": "關閉",
+  "No channel to show in this period.": "此期間沒有可顯示的管道。",
+  "Each percentage is over the last step before it that has a number. In a channel, it is over the views or the impressions. A dash means there is nothing to compare, or that it would be above 100%.": "每個百分比都是相對於前面最後一個有數字的步驟。在管道中，則是相對於觀看次數或曝光次數。橫線表示沒有可比較的數字，或結果會超過 100%。",
+  "The arrivals are the ones of Traffic. In Sources, the clicks of Instagram count the people on the link of a Direct.": "到訪次數與「流量」頁面相同。在「來源」中，Instagram 的點擊數計算的是點開私訊連結的人。",
+  "The steps add up every channel, also the ones you turned off.": "各步驟會加總所有管道，包括您已關閉的管道。"
 }

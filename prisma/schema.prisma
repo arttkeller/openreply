@@ -493,6 +493,10 @@ model Funnel {
   lastSiteEventAt     DateTime?
   lastStripeEventAt   DateTime?
   lastAdsReadAt       DateTime?
+  /// The funnel on the screen: the steps in order, and the steps and channels
+  /// that are off. Both are read by lib/revenue/funnel-map.ts.
+  steps               String[]  @default(["SITE", "SIGNUP", "MEETING", "PAYMENT"])
+  hiddenSteps         String[]  @default([])
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 

@@ -8,6 +8,13 @@ export type Group = {
   clicksOfDirects: number | null;
 };
 
+/** How many of the last step that was measured went on to this one. */
+export function rateAfter(before: (number | null)[], count: number | null) {
+  const previous = before.findLast((step) => step !== null);
+  // Above 100% the two steps do not count the same people.
+  return count !== null && previous && count <= previous ? count / previous : null;
+}
+
 /** Directs and clicks whose post is not known came from an Instagram Direct. */
 const placeOf = ({ content }: ContentRow) => content ?? { source: "INSTAGRAM", channel: "dm" };
 const KEY_OF = {
