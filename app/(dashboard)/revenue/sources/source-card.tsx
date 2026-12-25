@@ -35,7 +35,6 @@ export async function SourceCard({
     // Who came by the bio did not get a Direct before.
     { name: t("Clicks"), count: activity.clicks, fromBefore: clicksOfDirects ?? activity.clicks },
     { name: t("Signups"), count: sums.leads },
-    { name: t("Meetings"), count: sums.calls },
     { name: t("Customers"), count: sums.customers },
   ];
   const counts = steps.map(({ count }) => count);

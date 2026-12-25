@@ -46,7 +46,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Quer
       {sources.length > 0 && <SourceTabs sources={sources.map(({ key }) => key)} value={tab} />}
       <CountedSince scope={scope} />
       {tab === ADS && <SpendNote scope={scope} />}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+      <div className="grid grid-cols-2 gap-3 *:first:col-span-2 sm:grid-cols-4 sm:gap-4">
         <SumCards sums={sums} currency={scope.currency} />
         {cards.map((card) => (
           <StatCard key={card.label} {...card} />

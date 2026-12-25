@@ -41,7 +41,7 @@ export default async function PublicPanelPage({ params, searchParams }: PublicPa
     <main className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 lg:px-8">
       <h1 className="text-2xl font-bold">{funnel.name}</h1>
       <RevenueHeader {...period} funnels={[]} funnelId="" touch={null} />
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 *:first:col-span-2 sm:grid-cols-3 sm:gap-4 sm:*:first:col-span-1">
         <SumCards sums={total} currency={funnel.currency} />
       </div>
       <OtherCurrencies scope={scope} />

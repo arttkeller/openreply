@@ -66,8 +66,8 @@ export default function PrivacyPage() {
           same Stripe account it keeps only ids, such as those of the invoice,
           the payment and the refund, and nothing about the person.
           A workspace can also choose another tool, such as a CRM or an
-          automation service, to receive each signup, meeting, payment, refund
-          and dispute from OpenReply, with the account id, name and email of the
+          automation service, to receive each signup, payment, refund and
+          dispute from OpenReply, with the account id, name and email of the
           person and where they came from. That tool then keeps its own copy,
           under the responsibility of the workspace.
         </p>

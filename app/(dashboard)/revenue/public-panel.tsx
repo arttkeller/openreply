@@ -14,7 +14,7 @@ export async function PublicPanel({ funnelId }: { funnelId: string }) {
     <section className="panel space-y-3 rounded p-4 text-sm sm:p-6">
       <h2 className="font-semibold">{t("Public panel")}</h2>
       <p className="text-muted">
-        {t("A page with the revenue, the customers, the meetings, the signups and the chart by day. Whoever has the link opens it without signing in. It shows no post and no person.")}
+        {t("A page with the revenue, the customers, the signups and the chart by day. Whoever has the link opens it without signing in. It shows no post and no person.")}
       </p>
       {publicToken && (
         <>

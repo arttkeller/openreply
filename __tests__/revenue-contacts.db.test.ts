@@ -78,7 +78,6 @@ describe.skipIf(!databaseUrl)("contacts on a real Postgres", () => {
 
   it("lists who moved in the period, by the furthest step and the chosen touch", async () => {
     await addContact("signup", [{}]);
-    await addContact("meeting", [{}, { type: "CALL", occurredAt: "2026-12-21T12:00:00Z" }]);
     await addContact("customer", [{}, paid("2026-12-22T12:00:00Z")]);
     await addContact("free", [{ occurredAt: "2026-12-18T12:00:00Z" }, paid("2026-12-19T12:00:00Z", { amountCents: 0 })]);
     await addContact("renewed", [paid("2026-12-18T12:00:00Z", { type: "RENEWAL" })]);
@@ -88,7 +87,7 @@ describe.skipIf(!databaseUrl)("contacts on a real Postgres", () => {
 
     const contacts = await listContacts(SCOPE);
     expect(contacts.map(({ name, stage }) => [name, stage])).toEqual([
-      ["test", "PURCHASE"], ["customer", "PURCHASE"], ["meeting", "CALL"], ["signup", "LEAD"], ["free", "LEAD"],
+      ["test", "PURCHASE"], ["customer", "PURCHASE"], ["signup", "LEAD"], ["free", "LEAD"],
       ["renewed", "RENEWAL"], ["refunded", "OTHER"],
     ]);
     expect(contacts[0].isTest).toBe(true);
@@ -103,7 +102,7 @@ describe.skipIf(!databaseUrl)("contacts on a real Postgres", () => {
     await addContact("buyer", [
       { lastSource: "INSTAGRAM", lastContentId: "post" },
       paid("2026-12-22T12:00:00Z"),
-      { type: "CALL", occurredAt: "2026-12-23T12:00:00Z", lastSource: "YOUTUBE", lastContentId: null },
+      { occurredAt: "2026-12-23T12:00:00Z", lastSource: "YOUTUBE", lastContentId: null },
     ], { lastSource: "INSTAGRAM", lastContentId: "post" });
     expect(await listContacts(SCOPE)).toMatchObject([{ source: "META_ADS", contentId: "ad", content: "The ad" }]);
     const journey = await readJourney("workspace", "buyer");

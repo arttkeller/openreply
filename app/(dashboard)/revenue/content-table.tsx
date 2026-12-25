@@ -124,7 +124,6 @@ export function ContentTable({ rows, currency, isAds }: ContentTableProps) {
     number("directs", t("Directs sent")),
     number("clicks", t("Clicks")),
     number("leads", t("Signups")),
-    number("calls", t("Meetings")),
     number("customers", t("Customers")),
   ];
 

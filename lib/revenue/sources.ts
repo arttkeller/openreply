@@ -37,13 +37,12 @@ export function groupRows(
   ];
   const active = moved.filter(({ activity }) => Object.values(activity).some(Boolean));
   const known = new Map(sums.map(({ key, ...sum }) => [String(key), sum]));
-  const calls = rows.some((row) => row.calls !== null) ? 0 : null;
   return [...new Set([...known.keys(), ...active.map(({ key }) => key)])]
     .map((key) => {
       const activities = moved.filter((row) => row.key === key).map(({ activity }) => activity);
       return {
         key,
-        sums: known.get(key) ?? { ...NO_SUMS, calls },
+        sums: known.get(key) ?? NO_SUMS,
         activity: addActivity(activities),
         clicksOfDirects:
           key === "META_ADS" ? null : addActivity(activities.filter(({ directs }) => directs !== null)).clicks,

@@ -16,8 +16,6 @@ export type Scope = {
 export type Sums = {
   revenueCents: number;
   leads: number;
-  /** Null while the funnel has never received a meeting. */
-  calls: number | null;
   customers: number;
 };
 /** Null is what nobody measured, never the same as 0. */
@@ -34,7 +32,7 @@ export type ContentRow = Sums &
 const { sql } = Prisma;
 /** Follows a click on a link of a campaign whose post is not known. */
 const NO_POST_KEY = "instagram-dm";
-export const NO_SUMS: Sums = { revenueCents: 0, leads: 0, calls: null, customers: 0 };
+export const NO_SUMS: Sums = { revenueCents: 0, leads: 0, customers: 0 };
 
 /** Dates are stored in UTC, and the day turns in Brasilia. */
 const dayStart = (day: string, plus = 0) =>
@@ -68,8 +66,6 @@ export async function sumConversions(
     SELECT ${key} AS key,
       COALESCE(SUM(v."amountCents") FILTER (WHERE v.currency = ${scope.currency}), 0)::float8 AS "revenueCents",
       COUNT(*) FILTER (WHERE v.type = 'LEAD')::int AS leads,
-      CASE WHEN EXISTS (SELECT 1 FROM "Conversion" WHERE "funnelId" = ${scope.funnelId} AND type = 'CALL')
-        THEN COUNT(*) FILTER (WHERE v.type = 'CALL')::int END AS calls,
       -- Without the contact, which can be deleted, the subscription tells the buyer.
       COUNT(DISTINCT COALESCE(v."contactId", v."subscriptionId", v.id)) FILTER (WHERE ${PAID_PURCHASE})::int AS customers
     FROM "Conversion" v
@@ -112,9 +108,8 @@ const countByPost = (scope: Scope, count: Prisma.Sql, table: Prisma.Sql, where: 
 /** Every content that moved in the period, and one more row for what arrived
  * without a content. The rows add up to the totals of `sumConversions`. */
 export async function reportContents(scope: Scope): Promise<ContentRow[]> {
-  const [sums, [total], metrics, ads, directs, clicks, arrivals, since] = await Promise.all([
+  const [sums, metrics, ads, directs, clicks, arrivals, since] = await Promise.all([
     sumConversions(scope, "content"),
-    sumConversions(scope, "total"),
     readMetrics(scope),
     readAds(scope),
     // The button of the opening message logs a second row for the same Direct.
@@ -142,14 +137,12 @@ export async function reportContents(scope: Scope): Promise<ContentRow[]> {
     where: { id: { in: [...ids].filter((id) => id !== null) } },
     select: { id: true, source: true, channel: true, key: true, externalIds: true, title: true, thumbnailUrl: true, permalink: true },
   });
-  const calls = total.calls === null ? null : 0;
   // The link of a Direct counts its own clicks. Added to the arrivals, each
   // person would count twice.
   const arrivalsOf = (id: string | null, content: ContentRow["content"]) =>
     since && !(content?.source === "INSTAGRAM" && content.channel === "dm") ? (byId.arrivals.get(id) ?? 0) : null;
   const rowOf = (id: string | null, content: ContentRow["content"], isDirect: boolean) => ({
     ...NO_SUMS,
-    calls,
     ...byId.sums.get(id),
     ...{ views: null, comments: null, spendCents: null, ...byId.metrics.get(id) },
     directs: isDirect ? (byId.directs.get(id) ?? 0) : null,

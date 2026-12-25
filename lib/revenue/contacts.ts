@@ -17,7 +17,7 @@ export type ContactRow = {
   contentId: string | null;
   content: string | null;
   /** The furthest step in the period. Other is only a refund or a dispute. */
-  stage: "PURCHASE" | "RENEWAL" | "CALL" | "LEAD" | "OTHER";
+  stage: "PURCHASE" | "RENEWAL" | "LEAD" | "OTHER";
   /** The last thing the contact did in the period. */
   at: Date;
 };
@@ -34,7 +34,6 @@ export function listContacts(scope: Scope) {
       SELECT v."contactId", ${main(source)} AS source, ${main(contentId)} AS "contentId",
         CASE WHEN bool_or(${PAID_PURCHASE}) THEN 'PURCHASE'
           WHEN bool_or(v."amountCents" > 0) THEN 'RENEWAL'
-          WHEN bool_or(v.type = 'CALL') THEN 'CALL'
           WHEN bool_or(v.type IN ('LEAD', 'PURCHASE')) THEN 'LEAD' ELSE 'OTHER' END AS stage,
         MAX(v."occurredAt") AS at
       FROM "Conversion" v

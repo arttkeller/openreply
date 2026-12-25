@@ -47,6 +47,7 @@ import FunnelPage from "@/app/(dashboard)/revenue/funnel/page";
 import LinksPage from "@/app/(dashboard)/revenue/links/page";
 import Sidebar, { isOpenToReaders, type SidebarProps } from "@/components/sidebar";
 import TopBar from "@/components/top-bar";
+import { readFunnelMap } from "@/lib/revenue/funnel-map";
 import { saveFunnelMap } from "@/lib/revenue/funnel-map-actions";
 import PublicPanelPage from "@/app/reports/revenue/[token]/page";
 import { setPublicPanel } from "@/lib/revenue/public-panel-actions";
@@ -128,7 +129,7 @@ describe.skipIf(!databaseUrl)("revenue screens on a real Postgres", () => {
 
   it("shows a dash, not a zero, for what nobody measured", async () => {
     const screen = await open(ContentPage);
-    expect(screen).toContain("Meetings|—|");
+    expect(screen).toContain("Clicks|—|Directs sent|—|");
     expect(screen).toContain("Post 0|Top earner|Hidden gem|Instagram · Direct message|$90.00|85.7%|$900.00|100|3|");
   });
 
@@ -273,7 +274,7 @@ describe.skipIf(!databaseUrl)("revenue screens on a real Postgres", () => {
       state.context = null;
       const screen = await openPanel(token);
       expect(screen).toContain("Shop");
-      expect(screen).toContain("Net revenue|$105.00|Customers|3|Meetings|—|Signups|3|");
+      expect(screen).toContain("Net revenue|$105.00|Customers|3|Signups|3|");
       expect(screen).not.toMatch(/Post \d|Buyer|example\.com|Last touch|Contacts/);
     });
 
@@ -307,6 +308,11 @@ describe.skipIf(!databaseUrl)("revenue screens on a real Postgres", () => {
     });
   });
 
+  it("says nothing of meetings, which no service sends", async () => {
+    const pages = [RevenuePage, ContentPage, SourcesPage, ContactsPage, FunnelPage];
+    for (const screen of await Promise.all(pages.map((page) => open(page)))) expect(screen).not.toMatch(/meeting|calendar/i);
+  });
+
   it("shows the sums to who only reads, but not the contacts nor what changes something", async () => {
     state.context = { workspaceId: "workspace", role: "VIEWER" };
     expect(await open(RevenuePage)).toContain("Net revenue|$105.00|");
@@ -315,7 +321,7 @@ describe.skipIf(!databaseUrl)("revenue screens on a real Postgres", () => {
   });
 
   describe("funnel map", () => {
-    const steps = ["SITE", "SIGNUP", "MEETING", "PAYMENT"];
+    const steps = ["SITE", "SIGNUP", "PAYMENT"];
     const map = { funnelId: "shop", steps, hiddenSteps: [] as string[] };
     const arrive = (count: number, data: object) =>
       state.db.visit.createMany({
@@ -331,9 +337,7 @@ describe.skipIf(!databaseUrl)("revenue screens on a real Postgres", () => {
       await arrive(2, {});
       const screen = await open(FunnelPage);
       expect(screen).toContain("Instagram|Views|23.1K|Arrivals|10 · 0.04%|Direct visit|Arrivals|2|");
-      expect(screen).toContain("Site|12|Arrivals|25%| Of the step before|Form|3|Signups|");
-      // Nobody connected a calendar, so the payment compares with the form.
-      expect(screen).toContain("Calendar|—|Meetings|100%| Of the step before|Payment|3|Customers|$105.00|");
+      expect(screen).toContain("Site|12|Arrivals|25%| Of the step before|Form|3|Signups|100%| Of the step before|Payment|3|Customers|$105.00|");
       // It would change nothing here.
       expect(screen).not.toContain("Last touch");
     });
@@ -349,13 +353,24 @@ describe.skipIf(!databaseUrl)("revenue screens on a real Postgres", () => {
     it("draws the steps in the chosen order, without what was turned off", async () => {
       await arrive(10, { source: "INSTAGRAM", contentId: "post0" });
       await arrive(2, {});
-      await saveFunnelMap({ ...map, steps: ["PAYMENT", "SITE", "SIGNUP", "MEETING"], hiddenSteps: ["MEETING", "DIRECT"] });
+      await saveFunnelMap({ ...map, steps: ["PAYMENT", "SITE", "SIGNUP"], hiddenSteps: ["DIRECT"] });
       const screen = await open(FunnelPage);
       expect(screen).toContain("Instagram|Views|23.1K|Customers|3 · 0.01%|Payment|3|Customers|$105.00|—| Of the step before|Site|12|Arrivals|25%| Of the step before|Form|3|Signups|");
-      expect(screen).not.toContain("|Meetings|");
       expect(screen).not.toContain("Direct visit|Arrivals|");
       expect(screen).toContain("The steps add up every channel, also the ones you turned off.");
       expect(screen).toContain("Last touch");
+    });
+
+    it("leaves out the meetings that a business saved before, and still lets it save", async () => {
+      await state.db.funnel.update({
+        where: { id: "shop" },
+        data: { steps: ["MEETING", "PAYMENT", "SITE", "SIGNUP"], hiddenSteps: ["MEETING", "DIRECT"] },
+      });
+      const saved = await readFunnelMap({ funnelId: "shop", currency: "USD", accountId: null, ...PERIOD, touch: "last" });
+      const again = { steps: saved.steps.map(({ key }) => key), hiddenSteps: saved.hiddenSteps };
+      expect(again).toEqual({ steps: ["PAYMENT", "SITE", "SIGNUP"], hiddenSteps: ["DIRECT"] });
+      await saveFunnelMap({ funnelId: "shop", ...again });
+      expect(await state.db.funnel.findUniqueOrThrow({ where: { id: "shop" } })).toMatchObject(again);
     });
 
     it("shows of an ad only what an ad has", async () => {
@@ -400,7 +415,7 @@ describe.skipIf(!databaseUrl)("revenue screens on a real Postgres", () => {
     });
 
     it("lets only who manages the business change it", async () => {
-      const change = { ...map, hiddenSteps: ["MEETING"] };
+      const change = { ...map, hiddenSteps: ["SIGNUP"] };
       state.context = { workspaceId: "workspace", role: "MEMBER" };
       await expect(saveFunnelMap(change)).rejects.toThrow();
       const screen = await open(FunnelPage);
@@ -409,7 +424,7 @@ describe.skipIf(!databaseUrl)("revenue screens on a real Postgres", () => {
       state.context = { workspaceId: "empty", role: "OWNER" };
       await expect(saveFunnelMap(change)).rejects.toThrow();
       state.context = { workspaceId: "workspace", role: "ADMIN" };
-      for (const wrong of [{ steps: ["SITE"] }, { steps: ["SITE", "SITE", "SITE", "SITE"] }, { hiddenSteps: ["TIKTOK"] }])
+      for (const wrong of [{ steps: ["SITE"] }, { steps: ["SITE", "SITE", "SITE"] }, { hiddenSteps: ["TIKTOK"] }])
         await expect(saveFunnelMap({ ...map, ...wrong })).rejects.toThrow();
       expect(await state.db.funnel.findUniqueOrThrow({ where: { id: "shop" } })).toMatchObject({ steps, hiddenSteps: [] });
     });

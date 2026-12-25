@@ -9,7 +9,6 @@ export async function SumCards({ sums, currency }: { sums: Sums; currency: strin
     <>
       <StatCard label={t("Net revenue")} value={formatMoney(sums.revenueCents, currency, locale)} />
       <StatCard label={t("Customers")} value={formatCount(sums.customers, locale)} />
-      <StatCard label={t("Meetings")} value={formatCount(sums.calls, locale)} />
       <StatCard label={t("Signups")} value={formatCount(sums.leads, locale)} />
     </>
   );

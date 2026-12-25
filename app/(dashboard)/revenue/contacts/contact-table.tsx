@@ -102,7 +102,6 @@ export function ContactTable({ contacts, fileName }: { contacts: ContactRow[]; f
           options={[
             { value: ALL, label: t("All") },
             { value: "LEAD", label: t("Signups") },
-            { value: "CALL", label: t("Meetings") },
             { value: "PURCHASE", label: t("Customers") },
             ...(hasTests ? [{ value: TESTS, label: t("Tests") }] : []),
           ]}

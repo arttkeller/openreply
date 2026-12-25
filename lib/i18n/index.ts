@@ -47,7 +47,6 @@ const labels: Record<string, StaticMessageKey> = {
   MEMBER: "Member",
   VIEWER: "Read only",
   LEAD: "Signup",
-  CALL: "Meeting",
   PURCHASE: "Customer",
   RENEWAL: "Renewal",
   INSTAGRAM: "Instagram",

@@ -183,13 +183,6 @@ describe.skipIf(!databaseUrl)("revenue report on a real Postgres", () => {
     expect((await contentOf("new"))?.customers).toBe(1);
   });
 
-  it("says meetings do not exist until the first one, and 0 after it", async () => {
-    await record(lead(from("INSTAGRAM", "new")));
-    expect((await contentOf("new"))?.calls).toBeNull();
-    await record(sale({ type: "CALL", amountCents: 0, occurredAt: "2026-01-01T12:00:00Z" }));
-    expect((await contentOf("new"))?.calls).toBe(0);
-  });
-
   it("takes the views of the period from two readings", async () => {
     const day = (date: string) => new Date(`${date}T00:00:00Z`);
     await state.db.contentMetric.createMany({

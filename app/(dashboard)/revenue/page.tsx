@@ -28,7 +28,7 @@ export default async function RevenuePage({ searchParams }: { searchParams: Quer
   return (
     <div className="space-y-6">
       <RevenueHeader {...header} />
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <SumCards sums={total} currency={scope.currency} />
         <StatCard label={t("Days until buying (median)")} value={formatDecimal(daysToBuy, locale)} />
       </div>

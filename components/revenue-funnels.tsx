@@ -445,7 +445,7 @@ function OutgoingForm({
           <li>{t("In Zapier, use the Catch Hook of Webhooks by Zapier. It needs a paid plan.")}</li>
           <li>{t("In Make, use the Custom webhook of the Webhooks app.")}</li>
           <li>{t("In n8n, use the Webhook node with the POST method and its production address.")}</li>
-          <li>{t("Each signup, meeting, payment, refund and dispute goes with the account id, the name and the email of the person. Say so in the privacy policy of your site first.")}</li>
+          <li>{t("Each signup, payment, refund and dispute goes with the account id, the name and the email of the person. Say so in the privacy policy of your site first.")}</li>
           <li>{t("Deleting a contact here does not delete it in the other tool.")}</li>
         </ul>
         <p className="mt-3 text-xs text-muted">

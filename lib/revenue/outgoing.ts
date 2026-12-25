@@ -44,8 +44,7 @@ export async function recordConversion(funnel: Funnel, data: Prisma.ConversionCr
   const [created] = await prisma.conversion.createManyAndReturn({ data, skipDuplicates: true });
   if (!created) return false;
   // An invoice of nothing is not a sale, and a refund that failed took nothing.
-  if (created.amountCents || created.type === "LEAD" || created.type === "CALL")
-    await announce(funnel, created.id);
+  if (created.amountCents || created.type === "LEAD") await announce(funnel, created.id);
   return true;
 }
 

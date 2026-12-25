@@ -9,7 +9,7 @@ const row = (id: string | null, revenueCents: number, views: number | null = nul
   content: id
     ? { id, source: "INSTAGRAM", channel: "dm", title: id, thumbnailUrl: null, permalink: null }
     : null,
-  revenueCents, views, leads: 0, calls: null, customers: 0, comments: null, directs: null, clicks: null, spendCents: null,
+  revenueCents, views, leads: 0, customers: 0, comments: null, directs: null, clicks: null, spendCents: null,
 });
 const badges = ({ rows }: ReturnType<typeof rankContents>, badge: "isTop" | "isGem") =>
   rows.filter((ranked) => ranked[badge]).map(({ content }) => content?.id);
@@ -58,7 +58,7 @@ describe("content ranking", () => {
 });
 
 describe("groups of the sources", () => {
-  const sum = (key: string, revenueCents: number) => ({ key, revenueCents, leads: 1, calls: null, customers: 0 });
+  const sum = (key: string, revenueCents: number) => ({ key, revenueCents, leads: 1, customers: 0 });
   const rows: ContentRow[] = [
     { ...row("post", 100, 50), directs: 4, clicks: 2 },
     { ...row("ad", 900), content: { ...row("ad", 0).content!, source: "META_ADS", channel: null } },

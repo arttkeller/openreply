@@ -466,6 +466,7 @@ enum RevenueSource {
 
 enum ConversionType {
   LEAD
+  /// Nothing records it: no calendar is connected.
   CALL
   PURCHASE
   RENEWAL
@@ -505,7 +506,8 @@ model Funnel {
   /// The address of the public panel, which shows only sums. Null when it is off.
   publicToken         String?   @unique
   /// The funnel on the screen: the steps in order, and the steps and channels
-  /// that are off. Both are read by lib/revenue/funnel-map.ts.
+  /// that are off. Both are read by lib/revenue/funnel-map.ts, which ignores
+  /// the MEETING of the default.
   steps               String[]  @default(["SITE", "SIGNUP", "MEETING", "PAYMENT"])
   hiddenSteps         String[]  @default([])
   createdAt           DateTime  @default(now())
