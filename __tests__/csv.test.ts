@@ -55,8 +55,12 @@ describe("toCsv", () => {
   });
 
   it("does not let a cell start a formula", () => {
-    for (const value of ["=1+1", "+55 11", "-1", "@SUM(A1)", "\t=1", "\r=1"])
-      expect(toCsv([[value]])).toBe(`"'${value}"`);
-    expect(toCsv([["a=1"]])).toBe('"a=1"');
+    for (const value of ["=1+1", "+55 11", "-1", "@SUM(A1)"]) expect(toCsv([[value]])).toBe(`"'${value}"`);
+    for (const value of ["a=1", "ana@example.com", "a, b; c - d"]) expect(toCsv([[value]])).toBe(`"${value}"`);
+  });
+
+  it("holds when the spreadsheet splits the cell at another separator", () => {
+    expect(toCsv([["a", "x,=1", "x; +1"]], ";")).toBe('"a";"x,\'=1";"x; \'+1"');
+    expect(toCsv([['x,"=1', "x\n=1", "\t=1"]])).toBe('"x,""\'=1","x\n\'=1","\t\'=1"');
   });
 });

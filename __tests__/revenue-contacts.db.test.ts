@@ -121,6 +121,15 @@ describe.skipIf(!databaseUrl)("contacts on a real Postgres", () => {
     expect(journey?.events.map(({ kind }) => kind)).toEqual(["FIRST_TOUCH", "LAST_TOUCH", "PURCHASE", "DISPUTE"]);
   });
 
+  it("leaves out what the sums leave out: a test sale and an undone refund", async () => {
+    const undone = { type: "REFUND" as const, amountCents: 0 };
+    await addContact("tried", [paid("2026-12-22T12:00:00Z", { isTest: true })]);
+    await addContact("kept", [paid("2026-12-23T12:00:00Z", undone)]);
+    await addContact("buyer", [paid("2026-12-20T12:00:00Z"), paid("2026-12-23T12:00:00Z", undone)]);
+    expect(await listContacts(SCOPE)).toMatchObject([{ id: "buyer", at: new Date("2026-12-20T12:00:00Z") }]);
+    expect((await readJourney("workspace", "tried"))?.events.map(({ kind }) => kind)).toEqual(["FIRST_TOUCH", "LAST_TOUCH"]);
+  });
+
   it("tells the journey from the first touch to the refund", async () => {
     await addContact(
       "buyer",
@@ -149,6 +158,9 @@ describe.skipIf(!databaseUrl)("contacts on a real Postgres", () => {
       lastSource: "INSTAGRAM", lastContentId: "post", firstTouchAt: "2026-12-18T12:00:00Z",
     });
     expect((await readJourney("workspace", "late"))?.touchCount).toBe(1);
+    // It came back by an ad, on a day nobody told.
+    await addContact("later", [paid("2026-12-22T12:00:00Z")], { firstTouchAt: "2026-12-18T12:00:00Z" });
+    expect((await readJourney("workspace", "later"))?.events.map(({ kind }) => kind)).toEqual(["FIRST_TOUCH", "LAST_TOUCH", "PURCHASE"]);
   });
 
   it("takes a contact marked as test out of the sums, and brings it back", async () => {

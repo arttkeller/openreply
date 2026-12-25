@@ -38,7 +38,10 @@ export function listContacts(scope: Scope) {
           WHEN bool_or(v.type IN ('LEAD', 'PURCHASE')) THEN 'LEAD' ELSE 'OTHER' END AS stage,
         MAX(v."occurredAt") AS at
       FROM "Conversion" v
+      JOIN "Contact" k ON k.id = v."contactId"
       WHERE v."funnelId" = ${scope.funnelId} AND ${inPeriod(sql`v."occurredAt"`, scope)}
+        -- A test sale of a real contact, and a refund that failed.
+        AND (k."isTest" OR NOT v."isTest") AND NOT (v.type = 'REFUND' AND v."amountCents" = 0)
       GROUP BY 1
     ) moves
     JOIN "Contact" k ON k.id = moves."contactId"
@@ -73,7 +76,8 @@ export async function readJourney(workspaceId: string, id: string) {
     },
   });
   if (!contact) return null;
-  const { conversions, firstTouchAt, lastTouchAt } = contact;
+  const { firstTouchAt, lastTouchAt } = contact;
+  const conversions = contact.conversions.filter(({ isTest }) => contact.isTest || !isTest);
 
   const isOneVisit =
     contact.firstSource === contact.lastSource &&
@@ -88,6 +92,7 @@ export async function readJourney(workspaceId: string, id: string) {
   ].filter(({ at, source }) => at || source !== "DIRECT");
 
   const purchase = conversions.find(({ type }) => type === "PURCHASE");
+  // Both visits came before the site or Stripe told anything, dated or not.
   const events: JourneyEvent[] = [
     ...touches,
     ...conversions.map(({ type, occurredAt, amountCents, currency, lastSource, lastContentId, lastContent }) => {
@@ -105,7 +110,6 @@ export async function readJourney(workspaceId: string, id: string) {
     contact,
     touchCount: touches.length,
     daysToBuy: purchase && firstTouchAt ? (purchase.occurredAt.getTime() - firstTouchAt.getTime()) / DAY_MS : null,
-    // A visit without a date came before anything the site or Stripe told.
-    events: events.sort((a, b) => (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0)),
+    events,
   };
 }

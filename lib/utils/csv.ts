@@ -86,9 +86,10 @@ export function instagramShortcode(value: string): string | null {
   return match ? match[1] : null;
 }
 
-/** A cell a spreadsheet opens as text, never as a formula. */
+/** A cell a spreadsheet opens as text, never as a formula. It also looks after
+ * the separators inside the cell: the computer can split at another one. */
 function toCell(value: string): string {
-  const text = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  const text = value.replace(/(^|[;,\t\r\n])([\s"]*)(?=[=+\-@])/g, "$1$2'");
   return `"${text.replace(/"/g, '""')}"`;
 }
 
