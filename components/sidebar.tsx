@@ -11,7 +11,7 @@ import { useI18n } from "@/lib/i18n/provider";
 import Link from "next/link";
 import Image from "next/image";
 import { zernioLink } from "@/lib/zernio-links";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 
 const navItems = [
   { label: "Dashboard", href: "/dashboard" },
@@ -21,6 +21,13 @@ const navItems = [
   { label: "DM Logs", href: "/logs" },
   { label: "Settings", href: "/settings" },
   { label: "Diagnostics", href: "/diagnostics" },
+] as const;
+
+const revenueItems = [
+  { label: "Overview", href: "/revenue" },
+  { label: "Content", href: "/revenue/content" },
+  { label: "Sources", href: "/revenue/sources" },
+  { label: "Contacts", href: "/revenue/contacts" },
 ] as const;
 
 interface SidebarProps {
@@ -36,6 +43,33 @@ export default function Sidebar({
 }: SidebarProps) {
   const { t } = useI18n();
   const pathname = usePathname();
+  // The revenue screens share the business, the period and the touch.
+  const params = useSearchParams().toString();
+  const revenueQuery = params && pathname.startsWith("/revenue") ? `?${params}` : "";
+
+  const renderItem = (item: (typeof navItems | typeof revenueItems)[number], query = "") => {
+    const isActive =
+      pathname === item.href ||
+      (item.href !== "/revenue" && pathname.startsWith(item.href + "/"));
+    return (
+      <Link
+        key={item.href}
+        href={item.href + query}
+        onClick={onClose}
+        aria-current={isActive ? "page" : undefined}
+        className={`
+                  block px-3 py-2.5 rounded text-sm
+                  ${
+                    isActive
+                      ? "bg-surface-hover text-foreground font-medium"
+                      : "text-muted hover:text-foreground hover:bg-surface-hover"
+                  }
+                `}
+      >
+        {t(item.label)}
+      </Link>
+    );
+  };
 
   return (
     <>
@@ -67,28 +101,13 @@ export default function Sidebar({
         </div>
 
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {navItems.map((item) => {
-            const isActive =
-              pathname === item.href || pathname.startsWith(item.href + "/");
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={onClose}
-                aria-current={isActive ? "page" : undefined}
-                className={`
-                  block px-3 py-2.5 rounded text-sm
-                  ${
-                    isActive
-                      ? "bg-surface-hover text-foreground font-medium"
-                      : "text-muted hover:text-foreground hover:bg-surface-hover"
-                  }
-                `}
-              >
-                {t(item.label)}
-              </Link>
-            );
-          })}
+          {navItems.map((item) => renderItem(item))}
+          <p id="revenue-nav" className="px-3 pb-1 pt-5 text-xs font-medium text-foreground">
+            {t("Revenue")}
+          </p>
+          <div role="group" aria-labelledby="revenue-nav" className="space-y-1">
+            {revenueItems.map((item) => renderItem(item, revenueQuery))}
+          </div>
         </nav>
 
         <div className="px-5 py-4 border-t border-border">

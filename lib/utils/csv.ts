@@ -85,3 +85,12 @@ export function instagramShortcode(value: string): string | null {
   const match = value.match(/instagram\.com\/(?:reels?|p|tv)\/([A-Za-z0-9_-]+)/i);
   return match ? match[1] : null;
 }
+
+/** A cell a spreadsheet opens as text, never as a formula. */
+function toCell(value: string): string {
+  const text = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+export const toCsv = (rows: string[][], separator = ",") =>
+  rows.map((row) => row.map(toCell).join(separator)).join("\r\n");

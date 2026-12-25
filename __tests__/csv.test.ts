@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseCsv, instagramShortcode } from "../lib/utils/csv";
+import { parseCsv, instagramShortcode, toCsv } from "../lib/utils/csv";
 
 describe("parseCsv", () => {
   it("parses a simple file keyed by lowercased headers", () => {
@@ -44,5 +44,19 @@ describe("instagramShortcode", () => {
   it("returns null for non-post values", () => {
     expect(instagramShortcode("12345")).toBeNull();
     expect(instagramShortcode("https://example.com/foo")).toBeNull();
+  });
+});
+
+describe("toCsv", () => {
+  it("survives quotes, separators and lines inside a cell", () => {
+    const text = toCsv([["name", "note"], ['Ana "A"', "one, two\nthree"]]);
+    expect(parseCsv(text)).toEqual([{ name: 'Ana "A"', note: "one, two\nthree" }]);
+    expect(toCsv([["a", "b"]], ";")).toBe('"a";"b"');
+  });
+
+  it("does not let a cell start a formula", () => {
+    for (const value of ["=1+1", "+55 11", "-1", "@SUM(A1)", "\t=1", "\r=1"])
+      expect(toCsv([[value]])).toBe(`"'${value}"`);
+    expect(toCsv([["a=1"]])).toBe('"a=1"');
   });
 });

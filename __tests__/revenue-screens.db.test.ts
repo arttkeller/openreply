@@ -1,0 +1,202 @@
+/** Skipped without TEST_DATABASE_URL (see tracked-link-order.db.test.ts). */
+import { createElement, type ReactNode } from "react";
+import { prerenderToNodeStream } from "react-dom/static";
+import { text } from "node:stream/consumers";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Prisma } from "../app/generated/prisma/client";
+import { createTestDatabase, databaseUrl } from "./helpers/test-database";
+
+type Context = { workspaceId: string; role: "OWNER" | "ADMIN" | "MEMBER" };
+const state = vi.hoisted(() => ({
+  db: undefined as unknown as import("../app/generated/prisma/client").PrismaClient,
+  context: null as null | Context,
+  pathname: "/revenue",
+}));
+vi.mock("@/lib/db/client", () => ({
+  get prisma() {
+    return state.db;
+  },
+}));
+vi.mock("@/lib/workspace-access", () => ({
+  getCurrentWorkspaceContext: async () => state.context,
+  canManageWorkspace: (role: string) => role !== "MEMBER",
+}));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/navigation", () => {
+  const stop = (reason: string) => {
+    throw new Error(reason);
+  };
+  return {
+    redirect: (path: string) => stop(`redirect ${path}`),
+    notFound: () => stop("not found"),
+    usePathname: () => state.pathname,
+    useRouter: () => ({ push: vi.fn() }),
+    useSearchParams: () => new URLSearchParams("touch=first"),
+  };
+});
+
+import RevenuePage from "@/app/(dashboard)/revenue/page";
+import ContentPage from "@/app/(dashboard)/revenue/content/page";
+import SourcesPage from "@/app/(dashboard)/revenue/sources/page";
+import ContactsPage from "@/app/(dashboard)/revenue/contacts/page";
+import ContactPage from "@/app/(dashboard)/revenue/contacts/[id]/page";
+import Sidebar from "@/components/sidebar";
+import TopBar from "@/components/top-bar";
+
+const PERIOD = { from: "2026-12-01", to: "2026-12-24" };
+const NOON = "2026-12-20T15:00:00Z";
+
+/** What a person reads on the screen, without the tags. */
+async function read(screen: ReactNode) {
+  const { prelude } = await prerenderToNodeStream(createElement("main", null, screen));
+  return (await text(prelude)).replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
+}
+const open = async (page: typeof RevenuePage, query: Record<string, string> = {}) =>
+  read(await page({ searchParams: Promise.resolve({ ...PERIOD, ...query }) }));
+const openContact = async (id: string) =>
+  read(await ContactPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({ days: "30" }) }));
+
+describe.skipIf(!databaseUrl)("revenue screens on a real Postgres", () => {
+  let drop: () => Promise<void>;
+
+  beforeAll(async () => {
+    const database = await createTestDatabase("screens");
+    state.db = database.db;
+    drop = database.drop;
+    await state.db.user.create({ data: { id: "user", email: "owner@example.com" } });
+    for (const id of ["workspace", "empty"])
+      await state.db.workspace.create({ data: { id, name: id, ownerId: "user" } });
+    await state.db.funnel.create({
+      data: { id: "shop", workspaceId: "workspace", name: "Shop", currency: "USD", siteUrl: "https://shop.example", siteSecret: "x" },
+    });
+    // Views and revenue in cents of each post: the first is a gem, the last is idle.
+    const posts = [[100, 9000], [1000, 1000], [1000, 500], [1000, 0], [20000, 0]];
+    await state.db.content.createMany({
+      data: posts.map((_, index) => ({
+        id: `post${index}`, funnelId: "shop", source: "INSTAGRAM" as const, channel: "dm", key: `ig-${index}`,
+        title: `Post ${index}`, publishedAt: new Date("2026-12-10T12:00:00Z"),
+      })),
+    });
+    await state.db.contentMetric.createMany({
+      data: posts.map(([views], index) => ({ contentId: `post${index}`, date: new Date("2026-12-20"), views, comments: 3 })),
+    });
+    for (const [index, [, amountCents]] of posts.slice(0, 3).entries()) {
+      const id = `buyer${index}`;
+      const origin = {
+        firstSource: "INSTAGRAM" as const, firstContentId: `post${index}`,
+        lastSource: "INSTAGRAM" as const, lastContentId: `post${index}`,
+      };
+      await state.db.contact.create({
+        data: { id, funnelId: "shop", externalId: id, name: `Buyer ${index}`, email: `${id}@example.com`, firstTouchAt: "2026-12-18T15:00:00Z", ...origin },
+      });
+      const sale = { funnelId: "shop", contactId: id, currency: "USD", occurredAt: NOON, ...origin };
+      await state.db.conversion.createMany({
+        data: [
+          { ...sale, type: "LEAD", provider: "site", externalId: id },
+          { ...sale, type: "PURCHASE", provider: "stripe", externalId: id, amountCents },
+        ] satisfies Prisma.ConversionCreateManyInput[],
+      });
+    }
+  });
+  afterAll(() => drop?.());
+  beforeEach(() => {
+    state.context = { workspaceId: "workspace", role: "OWNER" };
+  });
+
+  it("points at what made money, the gem and the views without money", async () => {
+    const screen = await open(RevenuePage);
+    expect(screen).toContain("Net revenue|$105.00|");
+    expect(screen).toContain("Days until buying (median)|2|");
+    expect(screen).toContain("1 content brings 80% of the revenue that has a content.|Post 0|$90.00|");
+    expect(screen).toContain("Hidden gem|Post 0|$900.00 for every 1,000 views.");
+    expect(screen).toContain("Views without money|Post 4|86.6% of the views and $0.00 of revenue.");
+  });
+
+  it("says there is not enough data instead of guessing", async () => {
+    const screen = await open(RevenuePage, { from: "2026-12-21" });
+    expect(screen).toContain("There is not enough data to point at a content yet.");
+    expect(screen).toContain("No content brought revenue in this period.");
+  });
+
+  it("shows a dash, not a zero, for what nobody measured", async () => {
+    const screen = await open(ContentPage);
+    expect(screen).toContain("Meetings|—|");
+    expect(screen).toContain("Post 0|Top earner|Hidden gem|Instagram · Direct message|$90.00|85.7%|$900.00|100|3|");
+  });
+
+  it("opens a source with its steps, its places and its contents", async () => {
+    expect(await open(SourcesPage)).not.toContain("Where on Instagram");
+    const screen = await open(SourcesPage, { source: "INSTAGRAM" });
+    expect(screen).toContain("Instagram|$105.00|100% of the total|");
+    expect(screen).toContain("Where on Instagram|Direct message|$105.00|");
+    expect(screen).toContain("Signups|3|0.01%|");
+    expect(screen).toContain("Customers|3|100%|");
+    expect(screen).toContain("Post 2|");
+  });
+
+  it("compares one day with the day before", async () => {
+    const day = { from: "2026-12-20", to: "2026-12-20" };
+    const sale = { funnelId: "shop", type: "RENEWAL" as const, provider: "stripe", currency: "USD", firstSource: "INSTAGRAM" as const, lastSource: "INSTAGRAM" as const };
+    await state.db.conversion.create({ data: { ...sale, externalId: "before", amountCents: 5000, occurredAt: "2026-12-19T15:00:00Z" } });
+    try {
+      expect(await open(SourcesPage, day)).toContain("+110% against the day before");
+    } finally {
+      await state.db.conversion.deleteMany({ where: { externalId: "before" } });
+    }
+  });
+
+  it("tells one contact from the first visit to the payment", async () => {
+    expect(await open(ContactsPage)).toContain("Buyer 0|buyer0@example.com|—|Instagram|");
+    const screen = await openContact("buyer0");
+    expect(screen).toContain("Buyer 0|buyer0@example.com|");
+    expect(screen).toMatch(/First touch\|Instagram · Post 0\|.*Signed up\|.*Bought\|\$90\.00\|/);
+  });
+
+  it("keeps the contacts from a member and from another workspace", async () => {
+    state.context = { workspaceId: "workspace", role: "MEMBER" };
+    for (const screen of [await open(ContactsPage), await openContact("buyer0")]) {
+      expect(screen).toContain("Only");
+      expect(screen).not.toContain("Buyer");
+      expect(screen).not.toContain("@example.com");
+    }
+    expect(await open(ContentPage)).toContain("Post 0");
+
+    state.context = { workspaceId: "empty", role: "OWNER" };
+    await expect(openContact("buyer0")).rejects.toThrow("not found");
+    for (const page of [RevenuePage, ContentPage, SourcesPage, ContactsPage])
+      expect(await open(page, { funnel: "shop" })).not.toContain("Post 0");
+  });
+
+  it("asks a visitor to log in", async () => {
+    state.context = null;
+    for (const page of [RevenuePage, ContentPage, SourcesPage, ContactsPage])
+      await expect(open(page)).rejects.toThrow("redirect /login");
+    await expect(openContact("buyer0")).rejects.toThrow("redirect /login");
+  });
+});
+
+describe("the way to the revenue screens", () => {
+  const sidebar = () =>
+    prerenderToNodeStream(createElement(Sidebar, { isOpen: true, onClose: vi.fn(), workspaceName: "Shop" })).then(
+      ({ prelude }) => text(prelude)
+    );
+
+  it("takes the period along between the revenue screens, and only there", async () => {
+    state.pathname = "/revenue/content";
+    expect(await sidebar()).toContain('href="/revenue/sources?touch=first"');
+    state.pathname = "/inbox";
+    expect(await sidebar()).toContain('href="/revenue/sources"');
+  });
+
+  it("names the open screen", async () => {
+    for (const [pathname, title] of [
+      ["/revenue/sources", "Revenue by source"], ["/revenue/contacts/buyer0", "|Contact|"],
+      ["/campaigns/1", "Campaign details"], ["/campaigns/1/edit", "Edit campaign"], ["/unknown", "Dashboard"],
+    ]) {
+      state.pathname = pathname;
+      const bar = createElement(TopBar, { onMenuClick: vi.fn(), instagramUsername: "shop", instagramAccountCount: 1 });
+      expect(await read(bar)).toContain(title);
+    }
+  });
+});

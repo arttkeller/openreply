@@ -10,6 +10,7 @@ import {
 } from "@/lib/instagram/provider";
 import { recordAccountFailure } from "@/lib/ops/account-failure";
 import { findOrCreateContent } from "@/lib/revenue/content";
+import { brasiliaDay } from "@/lib/revenue/period";
 import { mapWithConcurrency } from "@/lib/utils/map-with-concurrency";
 
 const DAY_MS = 86_400_000;
@@ -19,12 +20,8 @@ const CONCURRENCY = 4;
 const METRICS = ["views", "reach", "likes", "comments", "saved", "shares"];
 
 /** The last day that ended in Brasilia, as the database stores a day. */
-function closedDay(now: Date): Date {
-  const day = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Sao_Paulo",
-  }).format(now.getTime() - DAY_MS);
-  return new Date(`${day}T00:00:00Z`);
-}
+const closedDay = (now: Date) =>
+  new Date(`${brasiliaDay(now.getTime() - DAY_MS)}T00:00:00Z`);
 
 /** Posts that brought a click or a sale lately, whatever their age. */
 async function findActivePosts(funnelId: string, instagramAccountId: string, since: Date) {
