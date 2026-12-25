@@ -12,6 +12,7 @@ import { ContactButtons } from "./contact-buttons";
 const EVENT: Record<JourneyEvent["kind"], StaticMessageKey> = {
   FIRST_TOUCH: "First touch",
   LAST_TOUCH: "Last touch",
+  VISIT: "Arrived on the site",
   LEAD: "Signed up",
   CALL: "Booked a meeting",
   PURCHASE: "Bought",

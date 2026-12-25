@@ -75,6 +75,23 @@ describe.skipIf(!databaseUrl)("retention on a real Postgres", () => {
     await db.linkClick.createMany({
       data: [{ ...click, id: "old", createdAt: daysAgo(366) }, { ...click, id: "recent", createdAt: daysAgo(364) }],
     });
+    const visit = { funnelId: "shop", date: daysAgo(0), path: "/", source: "DIRECT" as const };
+    await db.visit.createMany({
+      data: [
+        { ...visit, id: "old", visitorId: "gone", arrivedAt: daysAgo(366) },
+        { ...visit, id: "older", visitorId: "back", arrivedAt: daysAgo(366) },
+        { ...visit, id: "recent", visitorId: "back", arrivedAt: daysAgo(364) },
+      ],
+    });
+    const contact = { funnelId: "shop", firstSource: "DIRECT" as const, lastSource: "DIRECT" as const };
+    await db.contact.createMany({
+      data: [
+        { ...contact, externalId: "back", visitorId: "back", createdAt: daysAgo(366) },
+        { ...contact, externalId: "gone", visitorId: "gone", createdAt: daysAgo(366) },
+        // It can still arrive with the code.
+        { ...contact, externalId: "new", visitorId: "new", createdAt: daysAgo(10) },
+      ],
+    });
   });
   afterAll(async () => {
     vi.unstubAllEnvs();
@@ -87,8 +104,8 @@ describe.skipIf(!databaseUrl)("retention on a real Postgres", () => {
   });
 
   it("deletes what passed its term and keeps the rest, also when it runs again", async () => {
-    expect(await (await run()).json()).toMatchObject({ data: { webhookEvents: 2, excerpts: 1, stripePayments: 2, linkClicks: 1 } });
-    expect(await (await run()).json()).toMatchObject({ data: { webhookEvents: 0, excerpts: 0, stripePayments: 0, linkClicks: 0 } });
+    expect(await (await run()).json()).toMatchObject({ data: { webhookEvents: 2, excerpts: 1, stripePayments: 2, linkClicks: 1, visits: 2 } });
+    expect(await (await run()).json()).toMatchObject({ data: { webhookEvents: 0, excerpts: 0, stripePayments: 0, linkClicks: 0, visits: 0 } });
 
     expect((await state.db.webhookEvent.findMany()).map(({ id }) => id)).toEqual(["recent"]);
     const events = await state.db.operationalEvent.findMany({ orderBy: { id: "asc" } });
@@ -100,5 +117,11 @@ describe.skipIf(!databaseUrl)("retention on a real Postgres", () => {
       { id: "old", mediaId: "1", recipientHash: null, ipHash: null },
       { id: "recent", mediaId: "1", recipientHash: "person", ipHash: "address" },
     ]);
+    const visits = await state.db.visit.findMany({ orderBy: { id: "asc" } });
+    expect(visits.map(({ id, visitorId, arrivedAt }) => [id, visitorId, arrivedAt !== null])).toEqual([
+      ["old", null, false], ["older", null, false], ["recent", "back", true],
+    ]);
+    const contacts = await state.db.contact.findMany({ orderBy: { externalId: "asc" } });
+    expect(contacts.map(({ externalId, visitorId }) => [externalId, visitorId])).toEqual([["back", "back"], ["gone", null], ["new", "new"]]);
   });
 });

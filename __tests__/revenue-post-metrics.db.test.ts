@@ -219,6 +219,9 @@ describe.skipIf(!databaseUrl)("daily post metrics on a real Postgres", () => {
         { contentId: copy, date: new Date("2026-12-20"), views: 5 },
       ],
     });
+    await state.db.visit.create({
+      data: { id: "arrival", funnelId: "funnel-shop", date: new Date("2026-12-24"), path: "/", source: "INSTAGRAM", contentId: copy },
+    });
     posts.shop = [post({ id: "200", permalink })];
     expect(await (await run("2026-12-25T05:00:00Z")).json()).toMatchObject({ data: { failures: [] } });
 
@@ -231,6 +234,7 @@ describe.skipIf(!databaseUrl)("daily post metrics on a real Postgres", () => {
     const moved = { firstContentId: kept.id, lastContentId: kept.id };
     expect(await state.db.contact.findUnique({ where: { id: "maria" } })).toMatchObject(moved);
     expect(await state.db.conversion.findUnique({ where: { id: "sale" } })).toMatchObject(moved);
+    expect(await state.db.visit.findUnique({ where: { id: "arrival" } })).toMatchObject({ contentId: kept.id });
     expect(await findOrCreateContent("funnel-shop", { source: "INSTAGRAM", channel: "dm", key: "ig-200" })).toBe(kept.id);
   });
 });

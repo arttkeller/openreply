@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import type { AccountOption } from "@/components/account-select";
 import { INPUT, PRIMARY } from "@/components/connect-connection";
 import { useI18n } from "@/lib/i18n/provider";
+import { formatDay } from "@/lib/revenue/format";
 import { STRIPE_EVENTS } from "@/lib/revenue/stripe-events";
 
 type Funnel = {
@@ -16,6 +17,8 @@ type Funnel = {
   hasStripeSecret: boolean;
   lastSiteEventAt: string | null;
   lastStripeEventAt: string | null;
+  /** YYYY-MM-DD: only the day of a visit is kept. */
+  lastVisitOn: string | null;
 };
 type Save = (method: "POST" | "PATCH", body: object) => Promise<boolean>;
 
@@ -236,9 +239,18 @@ function SavedFunnel({
       <ul className="space-y-1 text-xs text-muted">
         <li>{t("Last signup notice: {date}", { date: date(funnel.lastSiteEventAt) })}</li>
         <li>{t("Last Stripe notice: {date}", { date: date(funnel.lastStripeEventAt) })}</li>
+        <li>
+          {t("Last arrival on the site: {date}", {
+            date: funnel.lastVisitOn ? formatDay(funnel.lastVisitOn, locale) : t("never"),
+          })}
+        </li>
       </ul>
       <Copyable label={t("Address for the signups")} value={address("ingest")} />
       <Copyable label={t("Address for Stripe")} value={address("stripe")} />
+      <Copyable
+        label={t("Script that counts the arrivals, for the head of the site")}
+        value={`<script defer src="${window.location.origin}/visit.js" data-funnel="${id}"></script>`}
+      />
       <StripeSecretForm
         saved={funnel.hasStripeSecret}
         busy={busy}

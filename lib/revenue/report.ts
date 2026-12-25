@@ -1,5 +1,6 @@
 import { Prisma, type Content } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
+import { countArrivals, countedSince } from "@/lib/revenue/arrivals";
 
 export type Touch = "last" | "first";
 export type Scope = {
@@ -102,7 +103,7 @@ const countByPost = (scope: Scope, count: Prisma.Sql, table: Prisma.Sql, where: 
 /** Every content that moved in the period, and one more row for what arrived
  * without a content. The rows add up to the totals of `sumConversions`. */
 export async function reportContents(scope: Scope): Promise<ContentRow[]> {
-  const [sums, [total], metrics, directs, clicks] = await Promise.all([
+  const [sums, [total], metrics, directs, clicks, arrivals, since] = await Promise.all([
     sumConversions(scope, "content"),
     sumConversions(scope, "total"),
     readMetrics(scope),
@@ -115,12 +116,16 @@ export async function reportContents(scope: Scope): Promise<ContentRow[]> {
       sql`"LinkClick"`,
       sql`NOT x."isBot"`
     ),
+    countArrivals(scope, "content"),
+    countedSince(scope),
   ]);
   const byId = {
     sums: new Map(sums.map(({ key, ...row }) => [key, row])),
     metrics: new Map<string | null, Partial<Activity>>(metrics.map((row) => [row.id, row])),
     directs: new Map(directs.map(({ id, count }) => [id, count])),
     clicks: new Map(clicks.map(({ id, count }) => [id, count])),
+    // Without a content nobody clicked a link: see countDirectArrivals.
+    arrivals: new Map(arrivals.filter(({ key }) => key !== null).map(({ key, count }) => [key, count])),
   };
   const ids = new Set(Object.values(byId).flatMap((map) => [...map.keys()]));
   const contents = await prisma.content.findMany({
@@ -128,14 +133,17 @@ export async function reportContents(scope: Scope): Promise<ContentRow[]> {
     select: { id: true, source: true, channel: true, key: true, externalIds: true, title: true, thumbnailUrl: true, permalink: true },
   });
   const calls = total.calls === null ? null : 0;
+  // The link of a Direct counts its own clicks. Added to the arrivals, each
+  // person would count twice.
+  const arrivalsOf = (id: string | null, content: ContentRow["content"]) =>
+    since && !(content?.source === "INSTAGRAM" && content.channel === "dm") ? (byId.arrivals.get(id) ?? 0) : null;
   const rowOf = (id: string | null, content: ContentRow["content"], isDirect: boolean) => ({
     ...NO_SUMS,
     calls,
     ...byId.sums.get(id),
-    views: byId.metrics.get(id)?.views ?? null,
-    comments: byId.metrics.get(id)?.comments ?? null,
+    ...{ views: null, comments: null, ...byId.metrics.get(id) },
     directs: isDirect ? (byId.directs.get(id) ?? 0) : null,
-    clicks: isDirect ? (byId.clicks.get(id) ?? 0) : null,
+    clicks: isDirect ? (byId.clicks.get(id) ?? 0) : arrivalsOf(id, content),
     content,
   });
   return [
@@ -146,10 +154,8 @@ export async function reportContents(scope: Scope): Promise<ContentRow[]> {
   ];
 }
 
-export type Day = { date: string; revenueCents: number; leads: number };
-
 export const reportDays = (scope: Scope) =>
-  prisma.$queryRaw<Day[]>`
+  prisma.$queryRaw<{ date: string; revenueCents: number; leads: number }[]>`
     SELECT to_char(day, 'YYYY-MM-DD') AS date,
       COALESCE(SUM(v."amountCents") FILTER (WHERE v.currency = ${scope.currency}), 0)::float8 AS "revenueCents",
       COUNT(*) FILTER (WHERE v.type = 'LEAD')::int AS leads

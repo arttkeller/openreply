@@ -1,6 +1,12 @@
 import { addActivity, NO_SUMS, type Activity, type ContentRow, type Sums } from "@/lib/revenue/report";
 
-export type Group = { key: string; sums: Sums; activity: Activity };
+export type Group = {
+  key: string;
+  sums: Sums;
+  activity: Activity;
+  /** The clicks on the links of the Directs. The others did not come from one. */
+  clicksOfDirects: number | null;
+};
 
 /** Directs and clicks whose post is not known came from an Instagram Direct. */
 const placeOf = ({ content }: ContentRow) => content ?? { source: "INSTAGRAM", channel: "dm" };
@@ -10,21 +16,30 @@ const KEY_OF = {
 };
 
 /** One group for each source or channel with something in the period, the one
- * with most revenue first. `sums` comes from sumConversions, by the same key. */
+ * with most revenue first. `sums` comes from sumConversions, by the same key, and
+ * `directArrivals` from countDirectArrivals. */
 export function groupRows(
   by: keyof typeof KEY_OF,
   rows: ContentRow[],
-  sums: (Sums & { key: string | null })[]
+  sums: (Sums & { key: string | null })[],
+  directArrivals: number | null = null
 ): Group[] {
-  const keyOf = KEY_OF[by];
-  const active = rows.filter((row) => row.views || row.comments || row.directs || row.clicks);
+  const moved = [
+    ...rows.map((row) => ({ key: KEY_OF[by](row), activity: row as Activity })),
+    { key: "DIRECT", activity: { views: null, comments: null, directs: null, clicks: directArrivals } },
+  ];
+  const active = moved.filter(({ activity: { views, comments, directs, clicks } }) => views || comments || directs || clicks);
   const known = new Map(sums.map(({ key, ...sum }) => [String(key), sum]));
   const calls = rows.some((row) => row.calls !== null) ? 0 : null;
-  return [...new Set([...known.keys(), ...active.map(keyOf)])]
-    .map((key) => ({
-      key,
-      sums: known.get(key) ?? { ...NO_SUMS, calls },
-      activity: addActivity(rows.filter((row) => keyOf(row) === key)),
-    }))
+  return [...new Set([...known.keys(), ...active.map(({ key }) => key)])]
+    .map((key) => {
+      const activities = moved.filter((row) => row.key === key).map(({ activity }) => activity);
+      return {
+        key,
+        sums: known.get(key) ?? { ...NO_SUMS, calls },
+        activity: addActivity(activities),
+        clicksOfDirects: addActivity(activities.filter(({ directs }) => directs !== null)).clicks,
+      };
+    })
     .sort((a, b) => b.sums.revenueCents - a.sums.revenueCents || b.sums.leads - a.sums.leads);
 }

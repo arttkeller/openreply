@@ -497,6 +497,7 @@ model Funnel {
   contacts         Contact[]
   conversions      Conversion[]
   stripePayments   StripePayment[]
+  visits           Visit[]
 
   @@index([workspaceId])
 }
@@ -524,6 +525,7 @@ model Content {
   lastContacts     Contact[]       @relation("ContactLastContent")
   firstConversions Conversion[]    @relation("ConversionFirstContent")
   lastConversions  Conversion[]    @relation("ConversionLastContent")
+  visits           Visit[]
 
   @@unique([funnelId, source, key])
 }
@@ -562,6 +564,8 @@ model Contact {
   lastSource     RevenueSource
   lastContentId  String?
   lastTouchAt    DateTime?
+  /// The one of the arrivals (Visit) that are of this person.
+  visitorId      String?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
@@ -571,6 +575,7 @@ model Contact {
   conversions  Conversion[]
 
   @@unique([funnelId, externalId])
+  @@index([visitorId])
 }
 
 model Conversion {
@@ -604,6 +609,31 @@ model Conversion {
   @@index([funnelId, occurredAt])
   @@index([funnelId, subscriptionId])
   @@index([contactId])
+}
+
+/// One arrival on the site, told by public/visit.js. It keeps the day, not the
+/// time, and the id is random because a cuid carries the time: nothing here tells
+/// one person from another.
+model Visit {
+  id           String        @id @default(uuid())
+  funnelId     String
+  /// The day in Brasilia.
+  date         DateTime      @db.Date
+  path         String
+  source       RevenueSource
+  contentId    String?
+  referrerHost String?
+  /// The code in the browser of who accepted it, for 12 months. See forgetVisitor.
+  visitorId    String?
+  /// Only with a code: without one, the time would tell arrivals apart.
+  arrivedAt    DateTime?
+
+  funnel  Funnel   @relation(fields: [funnelId], references: [id], onDelete: Cascade)
+  content Content? @relation(fields: [contentId], references: [id], onDelete: SetNull)
+
+  @@index([funnelId, date])
+  @@index([contentId])
+  @@index([visitorId])
 }
 
 /// Which payment settled which invoice: a refund only names the payment.

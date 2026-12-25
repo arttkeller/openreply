@@ -51,7 +51,7 @@ export function listContacts(scope: Scope) {
 }
 
 export type JourneyEvent = {
-  kind: ConversionType | "FIRST_TOUCH" | "LAST_TOUCH";
+  kind: ConversionType | "FIRST_TOUCH" | "LAST_TOUCH" | "VISIT";
   /** Null when the notice did not bring the date of the visit. */
   at: Date | null;
   source: RevenueSource | null;
@@ -59,6 +59,29 @@ export type JourneyEvent = {
   amountCents: number | null;
   currency: string | null;
 };
+
+/** The browser dates the touches and the server dates the arrivals. */
+const SAME_VISIT_MS = 10 * 60_000;
+const MAX_ARRIVALS = 500;
+
+type Arrival = Awaited<ReturnType<typeof readArrivals>>[number];
+
+/** Of who accepted being recognized, the last ones first. */
+const readArrivals = async (funnelId: string, visitorId: string) =>
+  (
+    await prisma.visit.findMany({
+      where: { funnelId, visitorId },
+      orderBy: { arrivedAt: "desc" },
+      take: MAX_ARRIVALS,
+      select: { arrivedAt: true, source: true, contentId: true, path: true, content: { select: { title: true } } },
+    })
+  ).map(({ arrivedAt, ...arrival }) => ({ at: arrivedAt, ...arrival }));
+
+/** The steps keep their order: not all of them have a date. */
+function insertByDate(steps: JourneyEvent[], visit: JourneyEvent) {
+  const next = steps.findIndex(({ at }) => at && visit.at && at > visit.at);
+  return next < 0 ? [...steps, visit] : steps.toSpliced(next, 0, visit);
+}
 
 /** What is known of one contact, in order. Null when it is not of the workspace. */
 export async function readJourney(workspaceId: string, id: string) {
@@ -79,6 +102,8 @@ export async function readJourney(workspaceId: string, id: string) {
   const { firstTouchAt, lastTouchAt } = contact;
   const conversions = contact.conversions.filter(({ isTest }) => contact.isTest || !isTest);
 
+  const arrivals = contact.visitorId ? await readArrivals(contact.funnelId, contact.visitorId) : [];
+
   const isOneVisit =
     contact.firstSource === contact.lastSource &&
     contact.firstContentId === contact.lastContentId &&
@@ -93,7 +118,7 @@ export async function readJourney(workspaceId: string, id: string) {
 
   const purchase = conversions.find(({ type }) => type === "PURCHASE");
   // Both visits came before the site or Stripe told anything, dated or not.
-  const events: JourneyEvent[] = [
+  const steps: JourneyEvent[] = [
     ...touches,
     ...conversions.map(({ type, occurredAt, amountCents, currency, lastSource, lastContentId, lastContent }) => {
       // The person came back by another link between the signup and the purchase.
@@ -106,10 +131,26 @@ export async function readJourney(workspaceId: string, id: string) {
       };
     }),
   ];
+  // The first and the last touch are arrivals too.
+  const isTouch = ({ at, source, contentId }: Arrival) =>
+    [
+      { at: firstTouchAt, source: contact.firstSource, contentId: contact.firstContentId },
+      { at: lastTouchAt, source: contact.lastSource, contentId: contact.lastContentId },
+    ].some(
+      (touch) =>
+        touch.source === source &&
+        touch.contentId === contentId &&
+        Math.abs(Number(touch.at) - Number(at)) < SAME_VISIT_MS
+    );
+  const visits = arrivals
+    .filter((arrival) => !isTouch(arrival))
+    .map(({ at, source, content, path }) =>
+      visit("VISIT", at, source, [content?.title, path].filter(Boolean).join(" · "))
+    );
   return {
     contact,
-    touchCount: touches.length,
+    touchCount: touches.length + visits.length,
     daysToBuy: purchase && firstTouchAt ? (purchase.occurredAt.getTime() - firstTouchAt.getTime()) / DAY_MS : null,
-    events,
+    events: visits.reduce(insertByDate, steps),
   };
 }

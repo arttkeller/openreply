@@ -27,6 +27,7 @@ const revenueItems = [
   { label: "Overview", href: "/revenue" },
   { label: "Content", href: "/revenue/content" },
   { label: "Sources", href: "/revenue/sources" },
+  { label: "Traffic", href: "/revenue/traffic" },
   { label: "Contacts", href: "/revenue/contacts" },
 ] as const;
 

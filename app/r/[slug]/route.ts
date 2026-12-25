@@ -4,29 +4,18 @@ import { getRedisConnection } from "@/lib/queue/client";
 import {
   getRequestIp,
   hashClickIp,
+  isRobot,
   parseMediaId,
   parseRecipientToken,
 } from "@/lib/tracking/server";
+import { withinTimeout } from "@/lib/utils/within-timeout";
 
 type RedirectRouteProps = {
   params: Promise<{ slug: string }>;
 };
 
-const TIMEOUT_MS = 2_000;
 const LAST_RESORT_TIMEOUT_MS = 10_000;
 const REMEMBER_DESTINATION_SECONDS = 90 * 24 * 60 * 60;
-// Link previews and crawlers. "Cubot" is a phone brand, not a robot.
-const ROBOT_USER_AGENT =
-  /facebookexternalhit|meta-external|(?<!cu)bot|crawler|spider|preview|^whatsapp\//i;
-
-/** Gives up on a server that never answers, so the person is not left waiting. */
-function withinTimeout<T>(work: Promise<T>, ms = TIMEOUT_MS): Promise<T> {
-  let timer: NodeJS.Timeout;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("Timed out")), ms);
-  });
-  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
-}
 
 async function findLink(slug: string) {
   return prisma.trackedLink.findUnique({
@@ -121,7 +110,7 @@ export async function GET(request: NextRequest, props: RedirectRouteProps) {
       new URL(request.url).searchParams.get("r")
     ),
     mediaId,
-    isBot: ROBOT_USER_AGENT.test(userAgent ?? ""),
+    isBot: isRobot(userAgent),
     userAgent,
     referrer: request.headers.get("referer"),
   };

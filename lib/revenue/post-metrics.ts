@@ -52,6 +52,7 @@ function joinContents(kept: string, copy: string) {
     prisma.contact.updateMany({ where: { lastContentId: copy }, data: { lastContentId: kept } }),
     prisma.conversion.updateMany({ where: { firstContentId: copy }, data: { firstContentId: kept } }),
     prisma.conversion.updateMany({ where: { lastContentId: copy }, data: { lastContentId: kept } }),
+    prisma.visit.updateMany({ where: { contentId: copy }, data: { contentId: kept } }),
     // GREATEST ignores nulls: only a number replaces "not reported".
     prisma.$executeRaw`
       INSERT INTO "ContentMetric" AS kept

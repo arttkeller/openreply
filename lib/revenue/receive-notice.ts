@@ -26,7 +26,7 @@ function isSigned(rawBody: string, header: string | null, secret: string) {
 }
 
 /** Null as soon as it passes the limit, without reading the rest. */
-async function readText(request: Request, maxBytes: number): Promise<string | null> {
+export async function readText(request: Request, maxBytes: number): Promise<string | null> {
   const chunks: Uint8Array[] = [];
   let size = 0;
   // Node can iterate the body. The browser types do not know it.

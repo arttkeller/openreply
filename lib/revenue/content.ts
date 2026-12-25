@@ -2,20 +2,24 @@ import type { Contact } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
 import { resolveOrigin, type Origin, type Utm } from "@/lib/revenue/origin";
 
+const postIdOf = (key: string) => /^ig-(\d+)$/.exec(key)?.[1];
+
+export async function findContent(funnelId: string, { source, key }: Origin): Promise<string | null> {
+  const postId = postIdOf(key);
+  const known = await prisma.content.findFirst({
+    where: { funnelId, source, ...(postId ? { externalIds: { has: postId } } : { key }) },
+    select: { id: true },
+  });
+  return known?.id ?? null;
+}
+
 /** The content behind an origin. A new one is named after its key until the
  * daily collection brings the title and the cover. */
-export async function findOrCreateContent(
-  funnelId: string,
-  { source, channel, key }: Origin
-): Promise<string> {
-  const postId = /^ig-(\d+)$/.exec(key)?.[1];
-  if (postId) {
-    const known = await prisma.content.findFirst({
-      where: { funnelId, source, externalIds: { has: postId } },
-      select: { id: true },
-    });
-    if (known) return known.id;
-  }
+export async function findOrCreateContent(funnelId: string, origin: Origin): Promise<string> {
+  const known = await findContent(funnelId, origin);
+  if (known) return known;
+  const { source, channel, key } = origin;
+  const postId = postIdOf(key);
   const { id } = await prisma.content.upsert({
     where: { funnelId_source_key: { funnelId, source, key } },
     create: {

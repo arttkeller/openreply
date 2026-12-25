@@ -32,7 +32,7 @@ export default async function RevenuePage({ searchParams }: { searchParams: Quer
         <StatCard label={t("Days until buying (median)")} value={formatDecimal(daysToBuy, locale)} />
       </div>
       <OtherCurrencies scope={scope} />
-      <DayChart days={days} currency={scope.currency} />
+      <DayChart metrics={["revenueCents", "leads"]} days={days} currency={scope.currency} />
       <Findings ranking={rankContents(rows, total.customers)} money={money} />
     </div>
   );

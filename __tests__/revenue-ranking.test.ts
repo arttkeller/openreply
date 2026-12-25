@@ -73,6 +73,20 @@ describe("groups of the sources", () => {
     expect(groupRows("channel", rows, [])).toMatchObject([{ key: "INSTAGRAM:dm", activity: { directs: 7 } }]);
   });
 
+  it("gives the arrivals without a campaign to the direct source", () => {
+    const direct = (arrivals: number | null) => groupRows("source", [], [], arrivals);
+    expect(direct(8)).toMatchObject([{ key: "DIRECT", activity: { clicks: 8, directs: null } }]);
+    expect(direct(0)).toEqual([]);
+    expect(direct(null)).toEqual([]);
+  });
+
+  it("tells the clicks that came from a Direct from the arrivals by the bio", () => {
+    const bio = { ...row("bio", 0), clicks: 30, content: { ...row("bio", 0).content!, channel: "bio" } };
+    const [instagram] = groupRows("source", [...rows, bio], []);
+    expect(instagram).toMatchObject({ activity: { directs: 7, clicks: 33 }, clicksOfDirects: 3 });
+    expect(groupRows("source", [bio], [])).toMatchObject([{ activity: { clicks: 30 }, clicksOfDirects: null }]);
+  });
+
   it("leaves out a source where nothing happened", () => {
     expect(groupRows("source", [{ ...row("post", 0), directs: 0, clicks: 0 }], [])).toEqual([]);
   });

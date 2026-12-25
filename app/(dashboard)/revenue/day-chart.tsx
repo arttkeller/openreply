@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useI18n } from "@/lib/i18n/provider";
 import { formatCount, formatDay, formatMoney } from "@/lib/revenue/format";
-import type { Day } from "@/lib/revenue/report";
 import { BUTTON, Segments } from "./controls";
 
 // --color-accent-hover, --color-border and --color-muted in globals.css.
@@ -12,14 +11,21 @@ const BAR = "#ea580c";
 const GRID = "#e4e4e7";
 const TICK = { fill: "#71717a", fontSize: 12 };
 
-type Metric = "revenueCents" | "leads";
+const NAMES = { revenueCents: "Net revenue", leads: "Signups", arrivals: "Arrivals" } as const;
+type Metric = keyof typeof NAMES;
+type DayChartProps = {
+  /** The first one opens the chart. */
+  metrics: Metric[];
+  days: ({ date: string } & Partial<Record<Metric, number>>)[];
+  currency: string;
+};
 
-export function DayChart({ days, currency }: { days: Day[]; currency: string }) {
+export function DayChart({ metrics, days, currency }: DayChartProps) {
   const { t, locale } = useI18n();
-  const [metric, setMetric] = useState<Metric>("revenueCents");
+  const [metric, setMetric] = useState(metrics[0]);
   const [isTable, setIsTable] = useState(false);
   const isMoney = metric === "revenueCents";
-  const name = isMoney ? t("Net revenue") : t("Signups");
+  const name = t(NAMES[metric]);
   const show = (value: number) => (isMoney ? formatMoney(value, currency, locale) : formatCount(value, locale));
   const tick = (value: number) =>
     isMoney
@@ -29,15 +35,16 @@ export function DayChart({ days, currency }: { days: Day[]; currency: string }) 
   return (
     <section className="panel rounded p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Segments
-          label={t("What the chart shows")}
-          options={[
-            { value: "revenueCents", label: t("Net revenue") },
-            { value: "leads", label: t("Signups") },
-          ]}
-          value={metric}
-          onSelect={(value) => setMetric(value as Metric)}
-        />
+        {metrics.length > 1 ? (
+          <Segments
+            label={t("What the chart shows")}
+            options={metrics.map((value) => ({ value, label: t(NAMES[value]) }))}
+            value={metric}
+            onSelect={(value) => setMetric(value as Metric)}
+          />
+        ) : (
+          <h2 className="text-sm font-semibold">{name}</h2>
+        )}
         <button type="button" onClick={() => setIsTable(!isTable)} className={BUTTON}>
           {isTable ? t("Show chart") : t("Show table")}
         </button>
@@ -55,13 +62,13 @@ export function DayChart({ days, currency }: { days: Day[]; currency: string }) 
               {days.toReversed().map((day) => (
                 <tr key={day.date} className="border-b border-border last:border-0">
                   <td className="py-2">{formatDay(day.date, locale)}</td>
-                  <td className="py-2 text-right tabular-nums">{show(day[metric])}</td>
+                  <td className="py-2 text-right tabular-nums">{show(day[metric] ?? 0)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      ) : days.every((day) => day[metric] === 0) ? (
+      ) : days.every((day) => !day[metric]) ? (
         <p className="py-16 text-center text-sm text-muted">{t("Nothing happened in this period.")}</p>
       ) : (
         <div className="mt-6 h-56 sm:h-64">

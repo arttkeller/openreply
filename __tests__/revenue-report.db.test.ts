@@ -21,6 +21,8 @@ import {
   type Scope,
 } from "@/lib/revenue/report";
 
+import { countArrivals, countDirectArrivals, reportArrivals } from "@/lib/revenue/arrivals";
+
 const FUNNEL = "funnel";
 const SCOPE: Scope = {
   funnelId: FUNNEL,
@@ -62,6 +64,10 @@ describe.skipIf(!databaseUrl)("revenue report on a real Postgres", () => {
     state.db.contact.create({
       data: { id, funnelId: FUNNEL, externalId: id, firstSource: "DIRECT", lastSource: "DIRECT", ...fields },
     });
+  const click = (mediaId: string | null, fields = {}) => ({
+    workspaceId: "workspace", automationId: "campaign", instagramAccountId: "account",
+    trackedLinkId: "link", mediaId, createdAt: NOON, ...fields,
+  });
   const contentOf = async (id: string | null, scope = SCOPE) =>
     (await reportContents(scope)).find(({ content }) => (content?.id ?? null) === id);
   const total = async (scope = SCOPE) => (await sumConversions(scope, "total"))[0];
@@ -220,10 +226,6 @@ describe.skipIf(!databaseUrl)("revenue report on a real Postgres", () => {
         direct("6", "22", { createdAt: "2026-12-01T12:00:00Z" }),
       ],
     });
-    const click = (mediaId: string | null, fields = {}) => ({
-      workspaceId: "workspace", automationId: "campaign", instagramAccountId: "account",
-      trackedLinkId: "link", mediaId, createdAt: NOON, ...fields,
-    });
     await state.db.linkClick.createMany({
       data: [
         click("22", { recipientHash: "a", ipHash: "1" }), click("23", { recipientHash: "a", ipHash: "2" }),
@@ -246,6 +248,61 @@ describe.skipIf(!databaseUrl)("revenue report on a real Postgres", () => {
     expect(await contentOf("ad")).toMatchObject({ views: null, directs: null, clicks: null, leads: 1 });
     expect(await contentOf("bio")).toMatchObject({ directs: null, clicks: null });
     expect(await contentOf("new")).toMatchObject({ views: null, directs: 0, clicks: 0 });
+  });
+
+  it("counts the arrivals on the site as the clicks of what is not a Direct", async () => {
+    const arrival = (date: string, source: "INSTAGRAM" | "META_ADS" | "DIRECT", contentId?: string) =>
+      ({ funnelId: FUNNEL, date: new Date(date), path: "/", source, contentId });
+    await state.db.visit.createMany({
+      data: [
+        arrival("2026-12-15", "META_ADS", "ad"), arrival("2026-12-24", "META_ADS", "ad"), arrival("2026-12-14", "META_ADS", "ad"),
+        arrival("2026-12-25", "META_ADS", "ad"), arrival("2026-12-20", "INSTAGRAM", "new"),
+        arrival("2026-12-20", "DIRECT"), arrival("2026-12-21", "DIRECT"),
+      ],
+    });
+    await record(lead(from("INSTAGRAM", "bio")));
+    expect(await contentOf("ad")).toMatchObject({ clicks: 2, directs: null, leads: 0 });
+    // Measured, and nobody came.
+    expect(await contentOf("bio")).toMatchObject({ clicks: 0, leads: 1 });
+    // The link of the Direct already counted this person.
+    expect(await contentOf("new")).toMatchObject({ clicks: 0 });
+    // Nobody clicked a link: it belongs to the source, not to the list of contents.
+    expect(await contentOf(null)).toBeUndefined();
+    expect(await countDirectArrivals(SCOPE)).toBe(2);
+    expect(await countArrivals(SCOPE, "source")).toEqual([
+      { key: "DIRECT", count: 2 }, { key: "META_ADS", count: 2 }, { key: "INSTAGRAM", count: 1 },
+    ]);
+    expect(await countArrivals(SCOPE, "source", 1)).toHaveLength(1);
+    expect((await reportArrivals(SCOPE)).filter(({ arrivals }) => arrivals)).toEqual([
+      { date: "2026-12-15", arrivals: 1 }, { date: "2026-12-20", arrivals: 2 }, { date: "2026-12-21", arrivals: 1 }, { date: "2026-12-24", arrivals: 1 },
+    ]);
+    expect(await reportArrivals(SCOPE)).toHaveLength(10);
+  });
+
+  it("counts once who came by a Direct whose link has a name of its own", async () => {
+    await state.db.content.create({
+      data: { id: "named", funnelId: FUNNEL, source: "INSTAGRAM", channel: "dm", key: "guide", title: "guide" },
+    });
+    await state.db.linkClick.create({ data: click("11", { recipientHash: "a" }) });
+    await state.db.visit.create({
+      data: { funnelId: FUNNEL, date: new Date("2026-12-20"), path: "/", source: "INSTAGRAM", contentId: "named" },
+    });
+    expect(await contentOf("new")).toMatchObject({ clicks: 1 });
+    expect(await contentOf("named")).toMatchObject({ clicks: null });
+  });
+
+  it("begins the days on the first one with the script", async () => {
+    await state.db.visit.create({ data: { funnelId: FUNNEL, date: new Date("2026-12-22"), path: "/", source: "DIRECT" } });
+    expect(await reportArrivals(SCOPE)).toEqual([
+      { date: "2026-12-22", arrivals: 1 }, { date: "2026-12-23", arrivals: 0 }, { date: "2026-12-24", arrivals: 0 },
+    ]);
+  });
+
+  it("does not call zero the arrivals of a time without the script", async () => {
+    await state.db.visit.create({ data: { funnelId: FUNNEL, date: new Date("2026-12-25"), path: "/", source: "DIRECT" } });
+    await record(lead(from("META_ADS", "ad")));
+    expect(await contentOf("ad")).toMatchObject({ clicks: null });
+    expect(await countDirectArrivals(SCOPE)).toBeNull();
   });
 
   it("takes the median between the first touch and the first paid purchase", async () => {

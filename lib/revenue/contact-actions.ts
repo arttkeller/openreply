@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/db/client";
+import { forgetVisitor } from "@/lib/revenue/arrivals";
 import { canManageWorkspace, getCurrentWorkspaceContext } from "@/lib/workspace-access";
 
 // Anyone can call these with anything, not only the buttons of the screen.
@@ -41,11 +42,13 @@ export async function excludeContact(funnelId: string, account: string) {
     select: { id: true },
   });
   const contact = { funnelId: funnel.id, externalId };
+  const known = await prisma.contact.findFirst({ where: contact, select: { visitorId: true } });
   await prisma.$transaction([
     prisma.funnel.updateMany({
       where: { id: funnel.id, NOT: { excludedContacts: { has: externalId } } },
       data: { excludedContacts: { push: externalId } },
     }),
+    ...(known?.visitorId ? forgetVisitor(funnel.id, known.visitorId) : []),
     prisma.contact.deleteMany({ where: contact }),
   ]);
   revalidatePath("/revenue", "layout");

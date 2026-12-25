@@ -2,7 +2,7 @@
 import { createElement, type ReactNode } from "react";
 import { prerenderToNodeStream } from "react-dom/static";
 import { text } from "node:stream/consumers";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Prisma } from "../app/generated/prisma/client";
 import { createTestDatabase, databaseUrl } from "./helpers/test-database";
 
@@ -39,6 +39,7 @@ vi.mock("next/navigation", () => {
 import RevenuePage from "@/app/(dashboard)/revenue/page";
 import ContentPage from "@/app/(dashboard)/revenue/content/page";
 import SourcesPage from "@/app/(dashboard)/revenue/sources/page";
+import TrafficPage from "@/app/(dashboard)/revenue/traffic/page";
 import ContactsPage from "@/app/(dashboard)/revenue/contacts/page";
 import ContactPage from "@/app/(dashboard)/revenue/contacts/[id]/page";
 import Sidebar from "@/components/sidebar";
@@ -146,6 +147,50 @@ describe.skipIf(!databaseUrl)("revenue screens on a real Postgres", () => {
     }
   });
 
+  describe("traffic", () => {
+    const arrive = (data: object) =>
+      state.db.visit.createMany({ data: [{ funnelId: "shop", date: new Date("2026-12-20"), path: "/", source: "DIRECT" as const, ...data }] });
+    afterEach(() => state.db.visit.deleteMany());
+
+    it("says where the script is while nobody was counted", async () => {
+      const screen = await open(TrafficPage);
+      expect(screen).toContain("Nobody counted the arrivals of this period.");
+      expect(screen).toContain("Settings");
+      expect(screen).not.toContain("% of total");
+    });
+
+    it("splits the arrivals by source, content, page and site", async () => {
+      await arrive({ source: "INSTAGRAM", contentId: "post0", path: "/planos", referrerHost: "l.instagram.com" });
+      await arrive({ source: "INSTAGRAM", contentId: "post0" });
+      await arrive({ referrerHost: "www.google.com" });
+      await arrive({});
+      const screen = await open(TrafficPage);
+      expect(screen).toContain("|Arrivals|4|Arrivals with a known origin|50%|");
+      expect(screen).toContain("Source|Arrivals|% of total|Direct visit|2|50%|Instagram|2|50%|");
+      expect(screen).toContain("Content|Arrivals|% of total|No origin|2|50%|Post 0|2|50%|");
+      expect(screen).toContain("Page|Arrivals|% of total|/|3|75%|/planos|1|25%|");
+      expect(screen).toContain("Site it came from|Arrivals|% of total|Not informed|2|50%|l.instagram.com|1|25%|www.google.com|1|25%|");
+      // It changes nothing here.
+      expect(screen).not.toContain("Last touch");
+    });
+
+    it("says since when it counts, if the period began before", async () => {
+      await arrive({});
+      const since = "The arrivals on the site are counted since Dec 20.";
+      for (const page of [TrafficPage, SourcesPage, ContentPage]) {
+        expect(await open(page)).toContain(since);
+        expect(await open(page, { from: "2026-12-20" })).not.toContain(since);
+      }
+    });
+
+    it("fills the clicks of the other screens", async () => {
+      await arrive({});
+      await arrive({});
+      expect(await open(SourcesPage)).toMatch(/Direct visit\|\$0\.00\|.*Clicks\|2\|—\|Signups\|0\|0%\|/);
+      expect(await open(ContentPage)).not.toContain("No origin|—");
+    });
+  });
+
   it("tells one contact from the first visit to the payment", async () => {
     expect(await open(ContactsPage)).toContain("Buyer 0|buyer0@example.com|—|Instagram|");
     const screen = await openContact("buyer0");
@@ -164,13 +209,13 @@ describe.skipIf(!databaseUrl)("revenue screens on a real Postgres", () => {
 
     state.context = { workspaceId: "empty", role: "OWNER" };
     await expect(openContact("buyer0")).rejects.toThrow("not found");
-    for (const page of [RevenuePage, ContentPage, SourcesPage, ContactsPage])
+    for (const page of [RevenuePage, ContentPage, SourcesPage, TrafficPage, ContactsPage])
       expect(await open(page, { funnel: "shop" })).not.toContain("Post 0");
   });
 
   it("asks a visitor to log in", async () => {
     state.context = null;
-    for (const page of [RevenuePage, ContentPage, SourcesPage, ContactsPage])
+    for (const page of [RevenuePage, ContentPage, SourcesPage, TrafficPage, ContactsPage])
       await expect(open(page)).rejects.toThrow("redirect /login");
     await expect(openContact("buyer0")).rejects.toThrow("redirect /login");
   });
@@ -191,7 +236,7 @@ describe("the way to the revenue screens", () => {
 
   it("names the open screen", async () => {
     for (const [pathname, title] of [
-      ["/revenue/sources", "Revenue by source"], ["/revenue/contacts/buyer0", "|Contact|"],
+      ["/revenue/sources", "Revenue by source"], ["/revenue/traffic", "Traffic"], ["/revenue/contacts/buyer0", "|Contact|"],
       ["/campaigns/1", "Campaign details"], ["/campaigns/1/edit", "Edit campaign"], ["/unknown", "Dashboard"],
     ]) {
       state.pathname = pathname;

@@ -69,6 +69,28 @@ export default function PrivacyPage() {
       </section>
 
       <section>
+        <h2 className="text-xl font-bold text-white">Arrivals On A Site</h2>
+        <p className="mt-3">
+          A workspace can also install a script on its own site. For each
+          arrival, the script sends the page, the campaign parameters of the
+          link and the domain the person came from. OpenReply keeps these with
+          the day, without the time and without any identifier, and the script
+          stores nothing in the browser. The IP address is used, in a coded
+          form, for about one minute to stop abuse, and is not kept with the
+          arrival.
+        </p>
+        <p className="mt-3">
+          If the site asks and the person accepts, the script keeps a random
+          code in a cookie of the site for up to 12 months. OpenReply then keeps
+          each arrival with that code and with the time. If the person creates
+          an account, the site sends the code with the signup, and the workspace
+          sees those arrivals in the journey of the contact. When the person
+          changes their mind on the site, the cookie is deleted and the arrivals
+          and the contact lose the code.
+        </p>
+      </section>
+
+      <section>
         <h2 className="text-xl font-bold text-white">Subprocessors</h2>
         <p className="mt-3">
           The production service may use hosting, database, Redis queue, email,
@@ -95,7 +117,10 @@ export default function PrivacyPage() {
         <p className="mt-3">
           Raw notices received from Instagram are deleted after 90 days. After
           12 months, a click on a link loses the codes that tie it to a person
-          and to an internet connection. It still counts for the post.
+          and to an internet connection. It still counts for the post. The
+          arrivals on a site are kept until the workspace is deleted. After 12
+          months, the ones of a person who accepted being recognized lose the
+          code and the time, and do not say who came.
         </p>
       </section>
 

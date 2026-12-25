@@ -93,9 +93,15 @@ describe.skipIf(!databaseUrl)("funnel settings on a real Postgres", () => {
         hasStripeSecret: false,
         lastSiteEventAt: null,
         lastStripeEventAt: null,
+        lastVisitOn: null,
       },
     ]);
     expect(JSON.stringify(list.body)).not.toContain(funnel.siteSecret);
+
+    await state.db.visit.createMany({
+      data: ["2026-12-24", "2026-12-25"].map((date) => ({ funnelId: id, date: new Date(date), path: "/", source: "DIRECT" as const })),
+    });
+    expect((await call(GET, "GET")).body.data).toMatchObject([{ lastVisitOn: "2026-12-25" }]);
   });
 
   it("keeps the Stripe secret encrypted, and a save without it does not erase it", async () => {

@@ -35,6 +35,10 @@ export function parseMediaId(value: string | null | undefined) {
   return value && /^\d{1,25}$/.test(value) ? value : null;
 }
 
+/** Link previews and crawlers. "Cubot" is a phone brand, not a robot. */
+export const isRobot = (userAgent: string | null) =>
+  /facebookexternalhit|meta-external|(?<!cu)bot|crawler|spider|preview|^whatsapp\//i.test(userAgent ?? "");
+
 export function getRequestIp(request: Request) {
   const forwardedFor = request.headers.get("x-forwarded-for");
   if (forwardedFor) {

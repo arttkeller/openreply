@@ -70,7 +70,8 @@ type HeaderProps = {
   days: number | null;
   from: string;
   to: string;
-  touch: Touch;
+  /** Null on a screen that it does not change. */
+  touch: Touch | null;
 };
 
 export function RevenueHeader({ funnels, funnelId, days, from, to, touch }: HeaderProps) {
@@ -109,21 +110,25 @@ export function RevenueHeader({ funnels, funnelId, days, from, to, touch }: Head
           <input type="date" name="to" aria-label={t("Last day")} defaultValue={to} required className={FIELD} />
           <button className={BUTTON}>{t("Apply")}</button>
         </form>
-        <QuerySegments
-          name="touch"
-          label={t("Which visit gets the credit")}
-          options={[
-            { value: "last", label: t("Last touch") },
-            { value: "first", label: t("First touch") },
-          ]}
-          value={touch}
-        />
+        {touch && (
+          <QuerySegments
+            name="touch"
+            label={t("Which visit gets the credit")}
+            options={[
+              { value: "last", label: t("Last touch") },
+              { value: "first", label: t("First touch") },
+            ]}
+            value={touch}
+          />
+        )}
       </div>
-      <p className="text-xs text-muted">
-        {touch === "last"
-          ? t("Each signup and sale counts for the last visit that said where it came from.")
-          : t("Each signup and sale counts for the first visit that said where it came from.")}
-      </p>
+      {touch && (
+        <p className="text-xs text-muted">
+          {touch === "last"
+            ? t("Each signup and sale counts for the last visit that said where it came from.")
+            : t("Each signup and sale counts for the first visit that said where it came from.")}
+        </p>
+      )}
     </div>
   );
 }

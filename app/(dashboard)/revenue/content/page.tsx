@@ -6,6 +6,7 @@ import { addActivity, reportContents, sumConversions } from "@/lib/revenue/repor
 import { readView, type Query } from "@/lib/revenue/view";
 import { ContentTable } from "../content-table";
 import { RevenueHeader } from "../controls";
+import { CountedSince } from "../counted-since";
 import { NoFunnel } from "../no-funnel";
 import { OtherCurrencies } from "../other-currencies";
 import { SumCards } from "../sum-cards";
@@ -25,6 +26,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Quer
   return (
     <div className="space-y-6">
       <RevenueHeader {...header} />
+      <CountedSince scope={scope} />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
         <SumCards sums={total} currency={scope.currency} />
         <StatCard label={t("Clicks")} value={count(activity.clicks)} />

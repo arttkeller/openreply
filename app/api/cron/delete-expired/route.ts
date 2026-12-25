@@ -40,8 +40,19 @@ export async function GET(request: NextRequest) {
     },
     data: { recipientHash: null, ipHash: null },
   });
+  const { count: visits } = await prisma.visit.updateMany({
+    where: { arrivedAt: { lt: daysAgo(365) } },
+    data: { visitorId: null, arrivedAt: null },
+  });
+  // The browser drops the code by itself in 12 months, so after them and without
+  // an arrival that has it, no other can come.
+  await prisma.$executeRaw`
+    UPDATE "Contact" AS contact SET "visitorId" = NULL
+     WHERE contact."visitorId" IS NOT NULL
+       AND contact."createdAt" < ${daysAgo(365)}
+       AND NOT EXISTS (SELECT 1 FROM "Visit" WHERE "visitorId" = contact."visitorId")`;
   return NextResponse.json({
     success: true,
-    data: { webhookEvents, excerpts, stripePayments, linkClicks },
+    data: { webhookEvents, excerpts, stripePayments, linkClicks, visits },
   });
 }

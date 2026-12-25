@@ -127,6 +127,7 @@ export function ContentTable({ rows, currency }: { rows: RankedRow[]; currency: 
         <li>{t("Views count only what the post reached on its own. Instagram does not tell the ones that came from ads.")}</li>
         <li>{t("RPM is the revenue for every 1,000 views.")}</li>
         <li>{t("“No origin” gathers the signups and sales that came without a post or a link, and the Directs and clicks whose post is not known.")}</li>
+        <li>{t("Clicks are people on the link of a Direct. For the other contents, they are arrivals on the site.")}</li>
         <li>{t("“—” means nobody measured it yet, which is not the same as zero.")}</li>
       </ul>
     </section>

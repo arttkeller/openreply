@@ -1,0 +1,4 @@
+{
+  // The sites load it by its address: nothing here imports it.
+  "entry": ["public/visit.js"]
+}

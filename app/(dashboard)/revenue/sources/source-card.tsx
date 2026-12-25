@@ -12,24 +12,25 @@ type SourceCardProps = Omit<Group, "key"> & {
   days: number;
 };
 
-export async function SourceCard({ title, sums, activity, total, currency, before = 0, days }: SourceCardProps) {
+export async function SourceCard({ title, sums, activity, clicksOfDirects, total, currency, before = 0, days }: SourceCardProps) {
   const { t, locale } = await getI18n();
   const change = before > 0 ? (sums.revenueCents - before) / before : null;
-  const steps = [
+  const steps: { name: string; count: number | null; fromBefore?: number | null }[] = [
     { name: t("Views"), count: activity.views },
     // Only the campaigns of Instagram send Directs.
     ...(activity.directs === null ? [] : [{ name: t("Directs sent"), count: activity.directs }]),
-    { name: t("Clicks"), count: activity.clicks },
+    // Who came by the bio did not get a Direct before.
+    { name: t("Clicks"), count: activity.clicks, fromBefore: clicksOfDirects ?? activity.clicks },
     { name: t("Signups"), count: sums.leads },
     { name: t("Meetings"), count: sums.calls },
     { name: t("Customers"), count: sums.customers },
   ];
   /** Against the last step that was measured. */
   const rateOf = (index: number) => {
-    const { count } = steps[index];
+    const { count, fromBefore = count } = steps[index];
     const previous = steps.slice(0, index).findLast((step) => step.count !== null)?.count;
     // Above 100% the two steps do not count the same people.
-    return count !== null && previous && count <= previous ? count / previous : null;
+    return fromBefore !== null && previous && fromBefore <= previous ? fromBefore / previous : null;
   };
 
   return (

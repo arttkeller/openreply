@@ -61,10 +61,17 @@ export const GET = withFunnelManagement(async ({ workspaceId }) => {
       lastStripeEventAt: true,
     },
   });
+  // Inside the query above, Prisma would read every arrival to keep one.
+  const lastVisits = await Promise.all(
+    funnels.map(({ id }) =>
+      prisma.visit.findFirst({ where: { funnelId: id }, orderBy: { date: "desc" }, select: { date: true } })
+    )
+  );
   return NextResponse.json({
     success: true,
-    data: funnels.map(({ stripeWebhookSecret, ...funnel }) => ({
+    data: funnels.map(({ stripeWebhookSecret, ...funnel }, index) => ({
       ...funnel,
+      lastVisitOn: lastVisits[index]?.date.toISOString().slice(0, 10) ?? null,
       hasStripeSecret: Boolean(stripeWebhookSecret),
     })),
   });

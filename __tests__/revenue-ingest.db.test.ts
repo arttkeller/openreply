@@ -66,6 +66,60 @@ describe.skipIf(!databaseUrl)("signup notices on a real Postgres", () => {
     await drop();
   });
 
+  it("keeps the code of the arrivals, and never loses the signup for it", async () => {
+    const visitorId = "bbbbbbbb-0000-4000-8000-000000000001";
+    await send(SIGNUP);
+    expect(await contacts()).toMatchObject([{ visitorId: null }]);
+    await send({ ...SIGNUP, visitorId });
+    expect(await contacts()).toMatchObject([{ visitorId }]);
+    await send(SIGNUP);
+    expect(await contacts()).toMatchObject([{ visitorId }]);
+    expect(await send({ ...SIGNUP, externalId: "usr-2", visitorId: "' OR 1=1" })).toBe(200);
+    expect((await contacts()).find(({ externalId }) => externalId === "usr-2")).toMatchObject({ visitorId: null });
+  });
+
+  describe("when the person refuses being recognized", () => {
+    const CODE = "bbbbbbbb-0000-4000-8000-000000000001";
+    const OTHER = CODE.replace(/1$/, "2");
+    const arrivals = () => state.db.visit.findMany({ orderBy: { path: "asc" }, select: { path: true, visitorId: true, arrivedAt: true } });
+    const received = async () => (await state.db.funnel.findFirstOrThrow()).lastSiteEventAt;
+
+    beforeEach(async () => {
+      await send({ ...SIGNUP, visitorId: CODE });
+      const visit = { funnelId: "funnel", date: new Date("2026-12-24"), arrivedAt: new Date(), source: "DIRECT" as const };
+      await state.db.visit.createMany({
+        data: [{ ...visit, path: "/a", visitorId: CODE }, { ...visit, path: "/b", visitorId: CODE }, { ...visit, path: "/c", visitorId: OTHER }],
+      });
+    });
+
+    it.each([
+      ["the code of the browser", { visitorId: CODE }],
+      // Another device, or a browser that was cleaned.
+      ["only the account", { externalId: "usr-1" }],
+    ])("lets go of the arrivals and of the account by %s, and still counts them", async (_by, person) => {
+      const before = await received();
+      expect(await send({ type: "refusal", ...person })).toBe(200);
+      expect(await arrivals()).toMatchObject([
+        { path: "/a", visitorId: null, arrivedAt: null }, { path: "/b", visitorId: null, arrivedAt: null }, { path: "/c", visitorId: OTHER },
+      ]);
+      expect(await contacts()).toMatchObject([{ externalId: "usr-1", name: "Maria", visitorId: null }]);
+      expect(await conversions()).toHaveLength(1);
+      // It is not a signup.
+      expect(await received()).toEqual(before);
+    });
+
+    it("lets go of both when this browser has another code", async () => {
+      await send({ type: "refusal", visitorId: OTHER, externalId: "usr-1" });
+      expect((await arrivals()).map(({ visitorId }) => visitorId)).toEqual([null, null, null]);
+    });
+
+    it("answers well when there is nothing to let go of", async () => {
+      expect(await send({ type: "refusal", visitorId: "nonsense", externalId: "usr-unknown" })).toBe(200);
+      expect((await arrivals()).map(({ visitorId }) => visitorId)).toEqual([CODE, CODE, OTHER]);
+      expect(await send({ type: "refusal", visitorId: CODE }, { secret: "guess" })).toBe(401);
+    });
+  });
+
   it("records the person and the signup with the first and the last origin", async () => {
     expect(await send(SIGNUP)).toBe(200);
 

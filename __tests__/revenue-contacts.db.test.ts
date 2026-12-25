@@ -149,6 +149,51 @@ describe.skipIf(!databaseUrl)("contacts on a real Postgres", () => {
     expect(await readJourney("other", "buyer")).toBeNull();
   });
 
+  describe("with the arrivals the person allowed", () => {
+    const CODE = "bbbbbbbb-0000-4000-8000-000000000001";
+    const arrive = (at: string, fields: Partial<Prisma.VisitCreateManyInput> = {}) => ({
+      funnelId: FUNNEL, date: new Date(at.slice(0, 10)), arrivedAt: at, path: "/", source: "DIRECT" as const, visitorId: CODE, ...fields,
+    });
+
+    it("puts them in the journey, without repeating the first and the last touch", async () => {
+      await addContact(
+        "buyer",
+        [{ occurredAt: "2026-12-20T12:00:00Z" }, paid("2026-12-22T12:00:00Z")],
+        { visitorId: CODE, firstTouchAt: "2026-12-18T12:00:00Z", lastTouchAt: "2026-12-20T11:00:00Z" }
+      );
+      await state.db.visit.createMany({
+        data: [
+          // The clocks of the browser and of the server do not agree to the second.
+          arrive("2026-12-18T11:59:30Z", { source: "INSTAGRAM", contentId: "post" }),
+          arrive("2026-12-20T11:01:00Z", { source: "META_ADS", contentId: "ad" }),
+          arrive("2026-12-19T12:00:00Z", { path: "/planos" }),
+          arrive("2026-12-23T12:00:00Z", { source: "INSTAGRAM", contentId: "post", path: "/login" }),
+          arrive("2026-12-19T12:00:00Z", { visitorId: CODE.replace(/1$/, "2") }),
+          arrive("2026-12-19T12:00:00Z", { visitorId: null, arrivedAt: null }),
+        ],
+      });
+      const journey = await readJourney("workspace", "buyer");
+      expect(journey?.touchCount).toBe(4);
+      expect(journey?.events.map(({ kind, source, content }) => [kind, source, content])).toEqual([
+        ["FIRST_TOUCH", "INSTAGRAM", "The post"], ["VISIT", "DIRECT", "/planos"], ["LAST_TOUCH", "META_ADS", "The ad"],
+        ["LEAD", null, null], ["PURCHASE", null, null], ["VISIT", "INSTAGRAM", "The post · /login"],
+      ]);
+    });
+
+    it("shows none to who has no code, not even the arrivals of nobody", async () => {
+      await addContact("signup", [{}]);
+      await state.db.visit.create({ data: arrive("2026-12-19T12:00:00Z", { visitorId: null }) });
+      expect((await readJourney("workspace", "signup"))?.events.map(({ kind }) => kind)).not.toContain("VISIT");
+    });
+
+    it("lets go of them when the person is deleted", async () => {
+      await addContact("buyer", [{}], { visitorId: CODE });
+      await state.db.visit.createMany({ data: [arrive("2026-12-19T12:00:00Z")] });
+      await excludeContact(FUNNEL, "site-buyer");
+      expect(await state.db.visit.findMany()).toMatchObject([{ path: "/", visitorId: null, arrivedAt: null }]);
+    });
+  });
+
   it("does not make up a touch", async () => {
     const direct = { firstSource: "DIRECT", firstContentId: null, lastSource: "DIRECT", lastContentId: null } as const;
     await addContact("direct", [{}], direct);
