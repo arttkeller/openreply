@@ -3,6 +3,7 @@ import type { Funnel } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
 import { forgetVisitor } from "@/lib/revenue/arrivals";
 import { findOrigins, isTestVisit } from "@/lib/revenue/content";
+import { recordConversion } from "@/lib/revenue/outgoing";
 
 // Cut, not refused: a long link must not cost the signup.
 const text = z
@@ -81,18 +82,15 @@ export async function recordSignup(funnel: Funnel, notice: unknown) {
       visitorId: visitorId ?? undefined,
     },
   });
-  await prisma.conversion.createMany({
-    data: {
-      funnelId,
-      contactId: contact.id,
-      type: "LEAD",
-      provider: "site",
-      externalId,
-      isTest: contact.isTest,
-      currency: funnel.currency,
-      occurredAt,
-      ...origins,
-    },
-    skipDuplicates: true,
+  await recordConversion(funnel, {
+    funnelId,
+    contactId: contact.id,
+    type: "LEAD",
+    provider: "site",
+    externalId,
+    isTest: contact.isTest,
+    currency: funnel.currency,
+    occurredAt,
+    ...origins,
   });
 }

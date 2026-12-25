@@ -2,8 +2,9 @@ import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/client";
-import { encryptToken } from "@/lib/meta/oauth";
+import { decryptToken, encryptToken } from "@/lib/meta/oauth";
 import { collectAds } from "@/lib/revenue/ads";
+import { resolvePublic } from "@/lib/utils/post-public";
 import {
   ConnectionError,
   readBody,
@@ -29,6 +30,7 @@ const changeSchema = funnelSchema.partial().extend({
     .startsWith("whsec_", "The signing secret starts with whsec_.")
     .optional(),
   newSiteSecret: z.literal(true).optional(),
+  outgoingUrl: z.url({ protocol: /^https$/ }).max(2000).nullish(),
   ads: z
     .object({
       accountId: z.string().trim().regex(/^(act_)?\d{1,25}$/, "The ad account is a number.").transform((id) => id.replace("act_", "")),
@@ -55,6 +57,15 @@ async function readAds(workspaceId: string, id: string, { accountId, token }: { 
 
 const newSecret = () => randomBytes(32).toString("hex");
 
+/** Every address saved gets a secret of its own. Null stops sending. */
+async function readOutgoing(url: string | null) {
+  if (!url) return { outgoingUrl: null, outgoingSecret: null };
+  await resolvePublic(url).catch(() => {
+    throw new ConnectionError("This address is not open on the internet.");
+  });
+  return { outgoingUrl: url, outgoingSecret: newSecret() };
+}
+
 async function checkAccount(workspaceId: string, id: string | null | undefined) {
   if (id && !(await prisma.instagramAccount.count({ where: { id, workspaceId } })))
     throw new ConnectionError("This Instagram account is not in the workspace.");
@@ -77,6 +88,8 @@ export const GET = withFunnelManagement(async ({ workspaceId }) => {
       lastSiteEventAt: true,
       lastStripeEventAt: true,
       lastAdsReadAt: true,
+      outgoingUrl: true,
+      lastSentAt: true,
     },
   });
   // Inside the query above, Prisma would read every arrival to keep one.
@@ -87,11 +100,12 @@ export const GET = withFunnelManagement(async ({ workspaceId }) => {
   );
   return NextResponse.json({
     success: true,
-    data: funnels.map(({ stripeWebhookSecret, adsToken, ...funnel }, index) => ({
+    data: funnels.map(({ stripeWebhookSecret, adsToken, outgoingUrl, ...funnel }, index) => ({
       ...funnel,
       lastVisitOn: lastVisits[index]?.date.toISOString().slice(0, 10) ?? null,
       hasStripeSecret: Boolean(stripeWebhookSecret),
       hasAdsToken: Boolean(adsToken),
+      outgoingHost: outgoingUrl && new URL(decryptToken(outgoingUrl)).host,
     })),
   });
 });
@@ -109,13 +123,14 @@ export const POST = withFunnelManagement(async ({ workspaceId }, request) => {
 });
 
 export const PATCH = withFunnelManagement(async ({ workspaceId }, request) => {
-  const { id, stripeWebhookSecret, newSiteSecret, ads, ...fields } = await readBody(
+  const { id, stripeWebhookSecret, newSiteSecret, ads, outgoingUrl, ...fields } = await readBody(
     request,
     changeSchema
   );
   await checkAccount(workspaceId, fields.instagramAccountId);
   const siteSecret = newSiteSecret && newSecret();
   const adsFields = ads && (await readAds(workspaceId, id, ads));
+  const outgoing = outgoingUrl === undefined ? undefined : await readOutgoing(outgoingUrl);
   const { count } = await prisma.funnel.updateMany({
     where: { id, workspaceId },
     data: {
@@ -125,8 +140,12 @@ export const PATCH = withFunnelManagement(async ({ workspaceId }, request) => {
         stripeWebhookSecret: encryptToken(stripeWebhookSecret),
       }),
       ...(siteSecret && { siteSecret: encryptToken(siteSecret) }),
+      ...(outgoing && {
+        outgoingUrl: outgoing.outgoingUrl && encryptToken(outgoing.outgoingUrl),
+        outgoingSecret: outgoing.outgoingSecret && encryptToken(outgoing.outgoingSecret),
+      }),
     },
   });
   if (!count) throw new ConnectionError("Funnel not found.", 404);
-  return NextResponse.json({ success: true, data: { id, siteSecret } });
+  return NextResponse.json({ success: true, data: { id, siteSecret, outgoingSecret: outgoing?.outgoingSecret ?? undefined } });
 });

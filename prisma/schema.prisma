@@ -490,6 +490,11 @@ model Funnel {
   adsAccountId        String?
   /// Encrypted with encryptToken. It only needs the ads_read permission.
   adsToken            String?
+  /// Where each conversion is also sent, and what signs it. Both are encrypted
+  /// with encryptToken: who has the address can send to it.
+  outgoingUrl         String?
+  outgoingSecret      String?
+  lastSentAt          DateTime?
   lastSiteEventAt     DateTime?
   lastStripeEventAt   DateTime?
   lastAdsReadAt       DateTime?

@@ -12,7 +12,7 @@ export default function PrivacyPage() {
     <LegalShell
       title="Privacy Policy"
       description="OpenReply helps businesses send Meta-compliant private replies when people comment on connected Instagram posts or reels."
-      updatedAt="December 24, 2026"
+      updatedAt="December 25, 2026"
     >
       <section>
         <h2 className="text-xl font-bold text-white">Data We Collect</h2>
@@ -65,6 +65,11 @@ export default function PrivacyPage() {
           sale to the Instagram username of the buyer. For other products of the
           same Stripe account it keeps only ids, such as those of the invoice,
           the payment and the refund, and nothing about the person.
+          A workspace can also choose another tool, such as a CRM or an
+          automation service, to receive each signup, meeting, payment, refund
+          and dispute from OpenReply, with the account id, name and email of the
+          person and where they came from. That tool then keeps its own copy,
+          under the responsibility of the workspace.
         </p>
       </section>
 

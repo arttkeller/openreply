@@ -2,6 +2,8 @@ import { z } from "zod";
 import type { ConversionType, Funnel } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
 import { findOrigins, isTestVisit } from "@/lib/revenue/content";
+import { announce, recordConversion } from "@/lib/revenue/outgoing";
+import { reportProblem } from "@/lib/revenue/report-problem";
 import type { STRIPE_EVENTS } from "@/lib/revenue/stripe-events";
 
 /** The version in which the fields read here were born. */
@@ -71,19 +73,6 @@ const disputeSchema = z.object({
 type Invoice = z.output<typeof invoiceSchema>;
 type Reversal = Omit<z.output<typeof refundSchema>, "status">;
 type Context = { funnel: Funnel; live: boolean };
-
-/** Shows up in Diagnostics. Never with the person's data. */
-function report({ id: funnelId, workspaceId }: Funnel, message: string, id: string) {
-  return prisma.operationalEvent.create({
-    data: {
-      workspaceId,
-      source: "SYSTEM",
-      level: "ERROR",
-      message,
-      payload: { funnelId, id },
-    },
-  });
-}
 
 function typeOf(
   { amount_paid, billing_reason, parent }: Invoice,
@@ -188,24 +177,21 @@ async function recordInvoice(context: Context, invoice: Invoice) {
   const isFollowUp = invoice.billing_reason !== "subscription_create";
   const { contactId, isTest, firstSource, firstContentId, lastSource, lastContentId } =
     (isFollowUp && earlier[0]) || (await findBuyer(context, invoice, type === "PURCHASE"));
-  await prisma.conversion.createMany({
-    data: {
-      funnelId,
-      type,
-      provider: PROVIDER,
-      externalId: invoice.id,
-      subscriptionId,
-      amountCents: invoice.amount_paid,
-      currency: invoice.currency,
-      occurredAt: invoice.status_transitions.paid_at ?? invoice.created,
-      contactId,
-      isTest,
-      firstSource,
-      firstContentId,
-      lastSource,
-      lastContentId,
-    },
-    skipDuplicates: true,
+  await recordConversion(context.funnel, {
+    funnelId,
+    type,
+    provider: PROVIDER,
+    externalId: invoice.id,
+    subscriptionId,
+    amountCents: invoice.amount_paid,
+    currency: invoice.currency,
+    occurredAt: invoice.status_transitions.paid_at ?? invoice.created,
+    contactId,
+    isTest,
+    firstSource,
+    firstContentId,
+    lastSource,
+    lastContentId,
   });
 }
 
@@ -240,7 +226,7 @@ async function recordReversal(
     where: { funnelId, paymentRef: { in: paymentRefs(object) } },
   });
   if (!pairs.length) {
-    await report(funnel, "Stripe returned money of a payment that is not recorded here: it is older than the connection, or from another business and over 90 days old.", object.id);
+    await reportProblem(funnel, "Stripe returned money of a payment that is not recorded here: it is older than the connection, or from another business and over 90 days old.", object.id);
     return;
   }
   const sale = await prisma.conversion.findFirst({
@@ -253,7 +239,7 @@ async function recordReversal(
   if (!sale) return; // Another business.
 
   const key = { funnelId, provider: PROVIDER, externalId: object.id };
-  const data = {
+  const isNew = await recordConversion(funnel, {
     ...key,
     type,
     amountCents,
@@ -266,14 +252,14 @@ async function recordReversal(
     firstContentId: sale.firstContentId,
     lastSource: sale.lastSource,
     lastContentId: sale.lastContentId,
-  };
-  if (final)
-    await prisma.conversion.upsert({
-      where: { funnelId_provider_externalId: key },
-      create: data,
-      update: { amountCents },
-    });
-  else await prisma.conversion.createMany({ data, skipDuplicates: true });
+  });
+  if (isNew || !final) return;
+  const [changed] = await prisma.conversion.updateManyAndReturn({
+    where: { ...key, amountCents: { not: amountCents } },
+    data: { amountCents },
+    select: { id: true },
+  });
+  if (changed) await announce(funnel, changed.id);
 }
 
 function recordRefund(context: Context, refund: z.output<typeof refundSchema>) {
@@ -309,7 +295,7 @@ function reader<T extends z.ZodType>(
   return async (context: Context, object: { id: string }) => {
     const parsed = schema.safeParse(object);
     if (parsed.success) await record(context, parsed.data);
-    else await report(context.funnel, "Stripe sent a notice in a format OpenReply does not know.", object.id);
+    else await reportProblem(context.funnel, "Stripe sent a notice in a format OpenReply does not know.", object.id);
   };
 }
 
@@ -329,13 +315,13 @@ export async function recordStripeEvent(funnel: Funnel, notice: unknown) {
   const { id, type } = envelopeSchema.parse(notice);
   // The Thin format, which Stripe recommends, does not bring the invoice.
   if (type.startsWith("v1.")) {
-    await report(funnel, "The Stripe endpoint uses the Thin format. Create it again with the Snapshot format.", id);
+    await reportProblem(funnel, "The Stripe endpoint uses the Thin format. Create it again with the Snapshot format.", id);
     return false;
   }
   if (!Object.hasOwn(READERS, type)) return;
   const event = eventSchema.parse(notice);
   if ((event.api_version ?? "") < OLDEST_VERSION) {
-    await report(funnel, "The Stripe endpoint uses an old API version. Create it again with the latest one.", id);
+    await reportProblem(funnel, "The Stripe endpoint uses an old API version. Create it again with the latest one.", id);
     return false;
   }
   await READERS[type as keyof typeof READERS](

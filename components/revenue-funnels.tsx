@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import type { AccountOption } from "@/components/account-select";
 import { INPUT, PRIMARY } from "@/components/connect-connection";
 import { Copyable } from "@/components/copyable";
 import { useI18n } from "@/lib/i18n/provider";
 import { formatDay } from "@/lib/revenue/format";
+import { sendTest } from "@/lib/revenue/outgoing-actions";
 import { STRIPE_EVENTS } from "@/lib/revenue/stripe-events";
 
 type Funnel = {
@@ -21,11 +22,15 @@ type Funnel = {
   lastSiteEventAt: string | null;
   lastStripeEventAt: string | null;
   lastAdsReadAt: string | null;
+  outgoingHost: string | null;
+  lastSentAt: string | null;
   /** YYYY-MM-DD: only the day of a visit is kept. */
   lastVisitOn: string | null;
 };
 type Save = (method: "POST" | "PATCH", body: object) => Promise<boolean>;
-type Failed = "load" | "save" | "ads";
+type Failed = "load" | "save" | "ads" | "outgoingUrl";
+/** The ones just made, each shown until the person says it is saved. */
+type Secrets = Record<"site" | "tool", string | null>;
 
 const LINK = "text-sm underline underline-offset-4 disabled:opacity-50";
 
@@ -68,9 +73,12 @@ export function RevenueFunnels({
   );
 }
 
+const failureOf = (body: { ads?: object; outgoingUrl?: string | null }): Failed =>
+  (["ads", "outgoingUrl"] as const).find((field) => body[field]) ?? "save";
+
 function useFunnels() {
   const [funnels, setFunnels] = useState<Funnel[] | null>(null);
-  const [siteSecret, setSiteSecret] = useState<string | null>(null);
+  const [secrets, setSecrets] = useState<Secrets>({ site: null, tool: null });
   const [failed, setFailed] = useState<Failed | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -87,17 +95,21 @@ function useFunnels() {
     setFailed(null);
     try {
       const saved = await callFunnels(method, body);
-      if (saved.siteSecret) setSiteSecret(saved.siteSecret);
+      setSecrets((shown) => ({
+        site: saved.siteSecret ?? shown.site,
+        tool: "outgoingUrl" in body ? (saved.outgoingSecret ?? null) : shown.tool,
+      }));
       await load();
       return true;
     } catch {
-      setFailed("ads" in body ? "ads" : "save");
+      setFailed(failureOf(body));
       return false;
     } finally {
       setBusy(false);
     }
   };
-  return { funnels, siteSecret, forgetSecret: () => setSiteSecret(null), failed, busy, save };
+  const forget = (of: keyof Secrets) => setSecrets((shown) => ({ ...shown, [of]: null }));
+  return { funnels, secrets, forget, failed, busy, save };
 }
 
 /** The buttons are far below: without this the answer shows up off the screen. */
@@ -105,19 +117,26 @@ const intoView = (node: HTMLElement | null) =>
   node?.scrollIntoView({ block: "center" });
 
 function FunnelManager({ accounts }: { accounts: AccountOption[] }) {
-  const { funnels, siteSecret, forgetSecret, failed, busy, save } = useFunnels();
+  const { funnels, secrets, forget, failed, busy, save } = useFunnels();
   return (
     <div className="mt-4 space-y-6">
       {failed && <Failure of={failed} />}
-      {siteSecret && (
-        <SiteSecret key={siteSecret} value={siteSecret} onDone={forgetSecret} />
-      )}
+      {(["site", "tool"] as const).map((of) => {
+        const value = secrets[of];
+        return value && <NewSecret key={value} of={of} value={value} onDone={() => forget(of)} />;
+      })}
       {funnels && (
         <FunnelList funnels={funnels} accounts={accounts} busy={busy} save={save} />
       )}
     </div>
   );
 }
+
+const REASONS = {
+  save: "That did not work. Check the site address, the product ids and the signing secret, and try again.",
+  ads: "Meta did not let us read the spend, and nothing was saved. Check the number of the ad account, the access of the token to it and the currency of the account.",
+  outgoingUrl: "Nothing was saved. The address has to start with https:// and be open on the internet.",
+} as const;
 
 function Failure({ of }: { of: Failed }) {
   const { t } = useI18n();
@@ -128,9 +147,7 @@ function Failure({ of }: { of: Failed }) {
       role="alert"
       className="rounded border border-error/20 bg-error/10 p-3 text-sm text-error"
     >
-      {of === "ads"
-        ? t("Meta did not let us read the spend, and nothing was saved. Check the number of the ad account, the access of the token to it and the currency of the account.")
-        : t("That did not work. Check the site address, the product ids and the signing secret, and try again.")}
+      {t(REASONS[of])}
     </p>
   );
 }
@@ -185,7 +202,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function SiteSecret({ value, onDone }: { value: string; onDone: () => void }) {
+function NewSecret({ of, value, onDone }: { of: keyof Secrets; value: string; onDone: () => void }) {
   const { t } = useI18n();
   return (
     <div
@@ -194,9 +211,11 @@ function SiteSecret({ value, onDone }: { value: string; onDone: () => void }) {
       className="space-y-3 rounded border border-accent/40 p-3"
     >
       <p className="text-sm font-medium">
-        {t("Copy this secret now and save it on your site. It is not shown again.")}
+        {of === "site"
+          ? t("Copy this secret now and save it on your site. It is not shown again.")
+          : t("The address is saved. If the other tool checks signatures, copy this secret now. It is not shown again.")}
       </p>
-      <Copyable label={t("Secret of the site")} value={value} />
+      <Copyable label={of === "site" ? t("Secret of the site") : t("Secret of the signature")} value={value} />
       <button type="button" onClick={onDone} className={LINK}>
         {t("I saved it")}
       </button>
@@ -232,6 +251,9 @@ function SavedFunnel({
           })}
         </li>
         <li>{t("Last reading of the Meta ads: {date}", { date: date(funnel.lastAdsReadAt) })}</li>
+        {funnel.outgoingHost && (
+          <li>{t("Last conversion sent to the other tool: {date}", { date: date(funnel.lastSentAt) })}</li>
+        )}
       </ul>
       <Copyable label={t("Address for the signups")} value={address("ingest")} />
       <Copyable label={t("Address for Stripe")} value={address("stripe")} />
@@ -249,6 +271,12 @@ function SavedFunnel({
         saved={funnel.hasAdsToken}
         busy={busy}
         onSave={(ads) => save("PATCH", { id, ads })}
+      />
+      <OutgoingForm
+        funnelId={id}
+        host={funnel.outgoingHost}
+        busy={busy}
+        onSave={(outgoingUrl) => save("PATCH", { id, outgoingUrl })}
       />
       <Collapsed title={t("Edit")}>
         <FunnelForm
@@ -388,6 +416,94 @@ function AdsForm({
         {busy ? t("Saving…") : t("Connect the spend")}
       </button>
     </form>
+  );
+}
+
+function OutgoingForm({
+  funnelId,
+  host,
+  busy,
+  onSave,
+}: {
+  funnelId: string;
+  host: string | null;
+  busy: boolean;
+  onSave: (url: string | null) => Promise<boolean>;
+}) {
+  const { t } = useI18n();
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        void onSave(String(new FormData(form).get("url")).trim()).then((done) => done && form.reset());
+      }}
+    >
+      <Collapsed title={t("How to send the signups and payments to another tool")}>
+        <ul className="list-disc space-y-2 pl-5">
+          <li>{t("In Zapier, use the Catch Hook of Webhooks by Zapier. It needs a paid plan.")}</li>
+          <li>{t("In Make, use the Custom webhook of the Webhooks app.")}</li>
+          <li>{t("In n8n, use the Webhook node with the POST method and its production address.")}</li>
+          <li>{t("Each signup, meeting, payment, refund and dispute goes with the account id, the name and the email of the person. Say so in the privacy policy of your site first.")}</li>
+          <li>{t("Deleting a contact here does not delete it in the other tool.")}</li>
+        </ul>
+        <p className="mt-3 text-xs text-muted">
+          {t("For who checks the signature, the X-OpenReply-Signature header brings t=<seconds>,v1=<HMAC SHA-256 of the seconds, a dot and the body>.")}
+        </p>
+      </Collapsed>
+      <Field label={t("Address of the other tool")}>
+        <input
+          name="url"
+          type="url"
+          pattern="https://.+"
+          placeholder="https://"
+          autoComplete="off"
+          required
+          className={INPUT}
+        />
+      </Field>
+      <p className="text-xs text-muted">
+        {host
+          ? t("Sending to {host}. Paste another address only to replace it.", { host })
+          : t("Nothing is sent until you save an address. It is encrypted and never shown again.")}
+      </p>
+      <button disabled={busy} className={PRIMARY}>
+        {busy ? t("Saving…") : t("Save the address")}
+      </button>
+      {host && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {/* Saving another address drops the answer of the last test. */}
+          <TestButton key={String(busy)} funnelId={funnelId} />
+          <button type="button" disabled={busy} onClick={() => void onSave(null)} className={LINK}>
+            {t("Stop sending")}
+          </button>
+        </div>
+      )}
+    </form>
+  );
+}
+
+function TestButton({ funnelId }: { funnelId: string }) {
+  const { t } = useI18n();
+  const [isSending, startSending] = useTransition();
+  const [result, setResult] = useState("");
+  const send = () => {
+    setResult("");
+    startSending(async () => {
+      const status = await sendTest(funnelId).catch(() => null);
+      if (status === null) setResult(t("The tool did not answer. Check the address and try again."));
+      else if (status < 200 || status > 299) setResult(t("The tool refused the test, with the status {status}.", { status }));
+      else setResult(t("The test arrived. Look for it in the other tool."));
+    });
+  };
+  return (
+    <>
+      <button type="button" disabled={isSending} onClick={send} className={LINK}>
+        {isSending ? t("Sending…") : t("Send a test")}
+      </button>
+      <p role="status" className="order-last w-full text-sm">{result}</p>
+    </>
   );
 }
 

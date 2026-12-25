@@ -16,6 +16,13 @@ vi.mock("@/lib/workspace-access", () => ({
   getCurrentWorkspaceContext: async () => state.context,
 }));
 
+// "inside.example" stands for a name that points to a private network.
+vi.mock("@/lib/utils/post-public", () => ({
+  resolvePublic: async (address: string) => {
+    if (new URL(address).hostname === "inside.example") throw new Error("Not open on the internet");
+  },
+}));
+
 import { GET, PATCH, POST } from "@/app/api/revenue/funnels/route";
 import { decryptToken } from "@/lib/meta/oauth";
 
@@ -96,7 +103,9 @@ describe.skipIf(!databaseUrl)("funnel settings on a real Postgres", () => {
         lastSiteEventAt: null,
         lastStripeEventAt: null,
         lastAdsReadAt: null,
+        lastSentAt: null,
         lastVisitOn: null,
+        outgoingHost: null,
       },
     ]);
     expect(JSON.stringify(list.body)).not.toContain(funnel.siteSecret);
@@ -132,6 +141,36 @@ describe.skipIf(!databaseUrl)("funnel settings on a real Postgres", () => {
     expect(await stored(id)).toMatchObject({ name: "Shop" });
     expect(decryptToken((await stored(id)).siteSecret)).toBe(renewed.siteSecret);
   });
+
+  it("keeps the address of the other tool encrypted, and shows only its site", async () => {
+    const { id } = await create();
+    const outgoingUrl = "https://hooks.example/catch/secret-path";
+    const { outgoingSecret } = (await call(PATCH, "PATCH", { id, outgoingUrl })).body.data;
+    expect(outgoingSecret).toMatch(/^[a-f0-9]{64}$/);
+    const funnel = await stored(id);
+    expect(decryptToken(funnel.outgoingUrl!)).toBe(outgoingUrl);
+    expect(decryptToken(funnel.outgoingSecret!)).toBe(outgoingSecret);
+    const list = await call(GET, "GET");
+    expect(list.body.data).toMatchObject([{ outgoingHost: "hooks.example" }]);
+    expect(JSON.stringify(list.body)).not.toMatch(/secret-path|outgoingUrl|outgoingSecret/);
+
+    // Another setting does not touch it. Saving the address again changes the secret.
+    expect((await call(PATCH, "PATCH", { id, name: "New name" })).body.data).toEqual({ id });
+    expect(await stored(id)).toMatchObject({ outgoingUrl: funnel.outgoingUrl, outgoingSecret: funnel.outgoingSecret });
+    expect((await call(PATCH, "PATCH", { id, outgoingUrl })).body.data.outgoingSecret).not.toBe(outgoingSecret);
+
+    expect((await call(PATCH, "PATCH", { id, outgoingUrl: null })).body.data).toEqual({ id });
+    expect(await stored(id)).toMatchObject({ outgoingUrl: null, outgoingSecret: null });
+  });
+
+  it.each(["http://hooks.example/", "https://inside.example/", "ftp://hooks.example", "hooks.example", ""])(
+    "refuses to send to %s",
+    async (outgoingUrl) => {
+      const { id } = await create();
+      expect((await call(PATCH, "PATCH", { id, outgoingUrl })).status).toBe(400);
+      expect((await stored(id)).outgoingUrl).toBeNull();
+    }
+  );
 
   it.each([
     ["an address without https", { siteUrl: "http://shop.example" }],
