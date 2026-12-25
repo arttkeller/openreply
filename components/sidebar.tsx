@@ -29,6 +29,7 @@ const revenueItems = [
   { label: "Sources", href: "/revenue/sources" },
   { label: "Traffic", href: "/revenue/traffic" },
   { label: "Contacts", href: "/revenue/contacts" },
+  { label: "Links", href: "/revenue/links" },
 ] as const;
 
 interface SidebarProps {

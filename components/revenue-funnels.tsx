@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { AccountOption } from "@/components/account-select";
 import { INPUT, PRIMARY } from "@/components/connect-connection";
+import { Copyable } from "@/components/copyable";
 import { useI18n } from "@/lib/i18n/provider";
 import { formatDay } from "@/lib/revenue/format";
 import { STRIPE_EVENTS } from "@/lib/revenue/stripe-events";
@@ -193,26 +194,6 @@ function SiteSecret({ value, onDone }: { value: string; onDone: () => void }) {
       <button type="button" onClick={onDone} className={LINK}>
         {t("I saved it")}
       </button>
-    </div>
-  );
-}
-
-function Copyable({ label, value }: { label: string; value: string }) {
-  const { t } = useI18n();
-  return (
-    <div>
-      <p className="text-xs text-muted">{label}</p>
-      <div className="mt-1 flex items-start justify-between gap-3">
-        <code className="min-w-0 break-all text-xs">{value}</code>
-        <button
-          type="button"
-          aria-label={`${t("Copy")}: ${label}`}
-          onClick={() => void navigator.clipboard?.writeText(value)}
-          className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:border-border-hover hover:text-foreground"
-        >
-          {t("Copy")}
-        </button>
-      </div>
     </div>
   );
 }

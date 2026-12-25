@@ -64,9 +64,29 @@ export function QuerySegments({ name, ...segments }: Omit<SegmentsProps, "onSele
   return <Segments {...segments} onSelect={(value) => setQuery({ [name]: value })} />;
 }
 
-type HeaderProps = {
-  funnels: { id: string; name: string }[];
-  funnelId: string;
+type BusinessProps = { funnels: { id: string; name: string }[]; funnelId: string };
+
+export function BusinessSelect({ funnels, funnelId }: BusinessProps) {
+  const { t } = useI18n();
+  const setQuery = useSetQuery();
+  if (funnels.length < 2) return null;
+  return (
+    <select
+      aria-label={t("Business")}
+      value={funnelId}
+      onChange={(event) => setQuery({ funnel: event.target.value })}
+      className={FIELD}
+    >
+      {funnels.map(({ id, name }) => (
+        <option key={id} value={id}>
+          {name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+type HeaderProps = BusinessProps & {
   days: number | null;
   from: string;
   to: string;
@@ -74,7 +94,7 @@ type HeaderProps = {
   touch: Touch | null;
 };
 
-export function RevenueHeader({ funnels, funnelId, days, from, to, touch }: HeaderProps) {
+export function RevenueHeader({ days, from, to, touch, ...business }: HeaderProps) {
   const { t } = useI18n();
   const setQuery = useSetQuery();
   function applyDates(event: FormEvent<HTMLFormElement>) {
@@ -85,20 +105,7 @@ export function RevenueHeader({ funnels, funnelId, days, from, to, touch }: Head
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-3">
-        {funnels.length > 1 && (
-          <select
-            aria-label={t("Business")}
-            value={funnelId}
-            onChange={(event) => setQuery({ funnel: event.target.value })}
-            className={FIELD}
-          >
-            {funnels.map(({ id, name }) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </select>
-        )}
+        <BusinessSelect {...business} />
         <Segments
           label={t("Period")}
           options={PERIOD_PRESETS.map((count) => ({ value: String(count), label: t("{count} days", { count }) }))}

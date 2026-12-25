@@ -42,6 +42,7 @@ import SourcesPage from "@/app/(dashboard)/revenue/sources/page";
 import TrafficPage from "@/app/(dashboard)/revenue/traffic/page";
 import ContactsPage from "@/app/(dashboard)/revenue/contacts/page";
 import ContactPage from "@/app/(dashboard)/revenue/contacts/[id]/page";
+import LinksPage from "@/app/(dashboard)/revenue/links/page";
 import Sidebar from "@/components/sidebar";
 import TopBar from "@/components/top-bar";
 
@@ -191,6 +192,45 @@ describe.skipIf(!databaseUrl)("revenue screens on a real Postgres", () => {
     });
   });
 
+  describe("links", () => {
+    const linkUrl = "https://shop.example/?utm_source=instagram&utm_medium=bio&utm_content=bio-natal-1a2b3c";
+    const add = (data: object) =>
+      state.db.content.create({ data: { id: "link", funnelId: "shop", source: "INSTAGRAM", channel: "bio", key: "bio-natal-1a2b3c", title: "Natal", linkUrl, ...data } });
+    afterEach(() => state.db.content.deleteMany({ where: { id: "link" } }));
+
+    it("says what a link is for while there is none", async () => {
+      const screen = await open(LinksPage);
+      expect(screen).toContain("No link yet. Create one for each place");
+      expect(screen).toContain("Create link");
+      // A post is a content too, but nobody copies it here.
+      expect(screen).not.toContain("Post 0");
+    });
+
+    it("gives each link to copy, with its place", async () => {
+      await add({});
+      const screen = await open(LinksPage);
+      expect(screen).toContain(`Natal|Instagram · Bio|${linkUrl.replaceAll("&", "&amp;")}|Copy|`);
+      expect(screen).not.toContain("No link yet.");
+    });
+
+    it("names each copy button after its link", async () => {
+      await add({});
+      const { prelude } = await prerenderToNodeStream(await LinksPage({ searchParams: Promise.resolve({}) }));
+      expect(await text(prelude)).toContain('aria-label="Copy: Natal"');
+    });
+
+    it("shows a member the links, not how to create one", async () => {
+      state.context = { workspaceId: "workspace", role: "MEMBER" };
+      const empty = await open(LinksPage);
+      expect(empty).toContain("No link yet.");
+      expect(empty).not.toContain("Create");
+      await add({});
+      const screen = await open(LinksPage);
+      expect(screen).toContain("Natal|");
+      expect(screen).not.toContain("Create link");
+    });
+  });
+
   it("tells one contact from the first visit to the payment", async () => {
     expect(await open(ContactsPage)).toContain("Buyer 0|buyer0@example.com|—|Instagram|");
     const screen = await openContact("buyer0");
@@ -236,7 +276,7 @@ describe("the way to the revenue screens", () => {
 
   it("names the open screen", async () => {
     for (const [pathname, title] of [
-      ["/revenue/sources", "Revenue by source"], ["/revenue/traffic", "Traffic"], ["/revenue/contacts/buyer0", "|Contact|"],
+      ["/revenue/sources", "Revenue by source"], ["/revenue/traffic", "Traffic"], ["/revenue/contacts/buyer0", "|Contact|"], ["/revenue/links", "|Links|"],
       ["/campaigns/1", "Campaign details"], ["/campaigns/1/edit", "Edit campaign"], ["/unknown", "Dashboard"],
     ]) {
       state.pathname = pathname;

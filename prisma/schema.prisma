@@ -515,6 +515,8 @@ model Content {
   title        String
   thumbnailUrl String?
   permalink    String?
+  /// The marked address to copy, when the content is a link made in OpenReply.
+  linkUrl      String?
   publishedAt  DateTime?
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt

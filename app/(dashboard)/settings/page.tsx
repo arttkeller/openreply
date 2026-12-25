@@ -15,7 +15,7 @@ type ConnectedAccount = AccountOption & {
   tokenExpiresAt: string | null;
   webhookSubscribed: boolean;
   /** What disconnecting deletes along with the account. */
-  _count: { automations: number; dmLogs: number };
+  _count: Record<"automations" | "dmLogs" | "linkClicks" | "followerSnapshots", number>;
 };
 
 interface SettingsData {
@@ -155,8 +155,14 @@ function InstagramAccounts({ accounts }: { accounts: ConnectedAccount[] }) {
 
   async function disconnectInstagram({ id, username, _count }: ConnectedAccount) {
     const warning = t(
-      "Disconnect @{username}? OpenReply will permanently delete its campaigns ({campaigns}), message records ({records}), links, clicks and follower history.",
-      { username, campaigns: _count.automations, records: _count.dmLogs }
+      "Disconnect @{username}? This is deleted for good:\n\n• Campaigns, with their links: {campaigns}\n• Message records: {messages}\n• Click records: {clicks}\n• Days of follower history: {days}\n\nThe signups, sales, contacts, contents and the links made in Revenue stay. The Directs and clicks of this account leave the Revenue screens. If you connect it again, choose it in the business too, here in Settings.",
+      {
+        username,
+        campaigns: _count.automations,
+        messages: _count.dmLogs,
+        clicks: _count.linkClicks,
+        days: _count.followerSnapshots,
+      }
     );
     if (!confirm(warning)) return;
 

@@ -125,7 +125,7 @@
   "Details unavailable": "無法取得詳細資料",
   "Diagnostics": "系統診斷",
   "Disconnect": "中斷連線",
-  "Disconnect @{username}? OpenReply will permanently delete its campaigns ({campaigns}), message records ({records}), links, clicks and follower history.": "確定要中斷 @{username} 的連線嗎？OpenReply 將永久刪除此帳號的活動（{campaigns}）、訊息紀錄（{records}）、連結、點擊與粉絲歷史資料。",
+  "Disconnect @{username}? This is deleted for good:\n\n• Campaigns, with their links: {campaigns}\n• Message records: {messages}\n• Click records: {clicks}\n• Days of follower history: {days}\n\nThe signups, sales, contacts, contents and the links made in Revenue stay. The Directs and clicks of this account leave the Revenue screens. If you connect it again, choose it in the business too, here in Settings.": "要中斷 @{username} 的連線嗎？以下資料將永久刪除：\n\n• 活動（含其連結）：{campaigns}\n• 訊息紀錄：{messages}\n• 點擊紀錄：{clicks}\n• 粉絲歷史天數：{days}\n\n註冊、銷售、聯絡人、內容，以及在「收入」中建立的連結都會保留。此帳號的私訊與點擊會從「收入」畫面中消失。若重新連接此帳號，也請在設定中的商家裡選取它。",
   "Disconnect the accounts connected through Connect before removing the key.": "移除金鑰前，請先中斷透過 Connect 連接的帳號。",
   "Disconnecting...": "正在中斷連線…",
   "Dismiss demo notice": "關閉示範網站提示",
@@ -651,5 +651,18 @@
   "Another counter can show other numbers, because each one leaves robots out in its own way.": "其他計數工具可能顯示不同的數字，因為各自排除機器人的方式不同。",
   "Clicks are people on the link of a Direct. For the other contents, they are arrivals on the site.": "點擊是指點開私訊連結的人數。其他內容則是網站的到訪次數。",
   "The arrivals on the site are counted since {date}. The clicks of the days before are incomplete.": "網站到訪自 {date} 起計算。之前日子的點擊數不完整。",
-  "Arrived on the site": "造訪網站"
+  "Arrived on the site": "造訪網站",
+  "Links": "連結",
+  "Link": "連結",
+  "New link": "新增連結",
+  "Where you will put it": "放置的位置",
+  "Other places": "其他位置",
+  "Page of the site that it opens": "連結開啟的網站頁面",
+  "Create link": "建立連結",
+  "Link created. It is the first of the list below.": "連結已建立，位於下方清單的第一個。",
+  "That did not work. The page has to start with {site}.": "操作失敗。頁面必須以 {site} 開頭。",
+  "Your links": "你的連結",
+  "No link yet.": "尚無連結。",
+  "Create one for each place, like the bio, a story or the description of a video.": "請為每個位置各建立一個，例如個人簡介、限時動態或影片說明。",
+  "Each link shows up in Content with its name, as soon as someone arrives by it.": "一旦有人透過連結造訪，該連結就會以其名稱出現在「內容」中。"
 }

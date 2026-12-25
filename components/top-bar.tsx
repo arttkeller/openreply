@@ -27,6 +27,7 @@ const pageTitles: Record<string, StaticMessageKey> = {
   "/revenue/sources": "Revenue by source",
   "/revenue/traffic": "Traffic",
   "/revenue/contacts": "Contacts",
+  "/revenue/links": "Links",
 };
 
 interface TopBarProps {

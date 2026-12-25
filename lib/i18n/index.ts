@@ -57,11 +57,12 @@ const labels: Record<string, StaticMessageKey> = {
   LINKEDIN: "LinkedIn",
   OTHER: "Other",
   DIRECT: "Direct visit",
-  // The utm_medium of the links on Instagram.
+  // The utm_medium of the links.
   dm: "Direct message",
   bio: "Bio",
   story: "Stories",
   destaque: "Highlights",
+  link: "Link",
   all: "All",
   active: "Active",
   paused: "Paused",

@@ -90,7 +90,16 @@ describe.skipIf(!databaseUrl)("revenue tables on a real Postgres", () => {
       },
     });
 
+    await state.db.contentMetric.create({ data: { contentId, date: new Date("2026-12-20"), views: 10 } });
+    await state.db.visit.create({ data: { funnelId: "funnel", contentId, date: new Date("2026-12-20"), path: "/", source: "INSTAGRAM" } });
+    const kept = () =>
+      Promise.all([
+        state.db.contact.findMany(), state.db.conversion.findMany(), state.db.contentMetric.findMany(),
+        state.db.visit.findMany(), state.db.content.findMany({ orderBy: { id: "asc" } }),
+      ]);
+    const before = await kept();
     await state.db.instagramAccount.delete({ where: { id: "account" } });
+    expect(await kept()).toEqual(before);
     await state.db.contact.delete({ where: { id: contact.id } });
     await state.db.content.delete({ where: { id: contentId } });
 

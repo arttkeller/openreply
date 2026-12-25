@@ -83,7 +83,9 @@ export async function GET(request: NextRequest) {
         provider: true,
         tokenExpiresAt: true,
         webhookSubscribed: true,
-        _count: { select: { automations: true, dmLogs: true } },
+        _count: {
+          select: { automations: true, dmLogs: true, linkClicks: true, followerSnapshots: true },
+        },
       },
     }),
     prisma.automation.count({ where: { workspaceId, ...accountFilter } }),

@@ -4,17 +4,9 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/db/client";
 import { forgetVisitor } from "@/lib/revenue/arrivals";
-import { canManageWorkspace, getCurrentWorkspaceContext } from "@/lib/workspace-access";
+import { managedWorkspace } from "@/lib/revenue/managed-workspace";
 
-// Anyone can call these with anything, not only the buttons of the screen.
 const code = z.string().trim().min(1).max(200);
-
-async function managedWorkspace() {
-  const context = await getCurrentWorkspaceContext();
-  if (!context || !canManageWorkspace(context.role))
-    throw new Error("Only workspace owners and admins can change contacts.");
-  return context.workspaceId;
-}
 
 /** A test contact and everything it did leave the sums. */
 export async function setContactTest(contactId: string, isTest: boolean) {
